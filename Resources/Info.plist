@@ -26,5 +26,19 @@
 	<string>Read messages and highlight spoken words in ChatGPT and Antigravity. Your chats stay on this Mac.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright © 2026 Adam Narożniak. Licensed under GPL-3.0-or-later.</string>
+	<key>SUAutomaticallyUpdate</key>
+	<false/>
+	<key>SUEnableAutomaticChecks</key>
+	<true/>
+	<key>SUEnableSystemProfiling</key>
+	<false/>
+	<key>SUFeedURL</key>
+	<string>https://github.com/adam-narozniak/local-tts-with-highlighting-for-ai-agents/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>GiqqX7glYAyaQL+Qxr+vfcootzpi46u7tB5xK1yQxr4=</string>
+	<key>SUScheduledCheckInterval</key>
+	<integer>86400</integer>
 </dict>
 </plist>

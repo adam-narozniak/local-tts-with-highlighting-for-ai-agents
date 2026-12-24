@@ -10,6 +10,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private let notice = NSMenuItem()
     private let access = NSMenuItem()
     private let toggle = NSMenuItem()
+    private let updateItem = NSMenuItem()
     private var readingItems: [NSMenuItem] = []
     private var playbackItems: [NSMenuItem] = []
     private var shortcuts: [(NSMenuItem, Shortcuts.Action)] = []
@@ -42,6 +43,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         ]
         menu.addItem(.separator())
         add("Settings…", "gearshape", #selector(settings))
+        add("Check for Updates…", "arrow.down.circle", #selector(checkForUpdates), item: updateItem)
         add("Quit Local TTS", "power", #selector(quit))
         menuNeedsUpdate(menu)
     }
@@ -89,6 +91,18 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             let label = model.shortcuts.label(for: action)
             item.badge = label.isEmpty ? nil : NSMenuItemBadge(string: label)
         }
+        let updates = model.updates
+        updateItem.isHidden = !updates.isConfigured
+        updateItem.isEnabled = updates.canCheckForUpdates
+        if let available = updates.availableVersion {
+            updateItem.title = "Update Available (\(available))…"
+            updateItem.image = NSImage(systemSymbolName: "arrow.down.circle.fill", accessibilityDescription: nil)
+            updateItem.badge = NSMenuItemBadge(string: "New")
+        } else {
+            updateItem.title = "Check for Updates…"
+            updateItem.image = NSImage(systemSymbolName: "arrow.down.circle", accessibilityDescription: nil)
+            updateItem.badge = nil
+        }
     }
 
     func menuWillOpen(_ menu: NSMenu) { isTracking = true }
@@ -99,6 +113,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     @objc private func readSelection() { model.read(.selection) }
     @objc private func readConversation() { model.read(.conversation) }
     @objc private func settings() { model.showSettings?() }
+    @objc private func checkForUpdates() { model.updates.checkForUpdates() }
     @objc private func quit() { NSApp.terminate(nil) }
 
     // A clip may have finished while the user was navigating the menu.

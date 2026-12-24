@@ -14,12 +14,27 @@ Looking for the browser extension? See
 
 ## Getting started
 
-Use an Apple silicon Mac with macOS 15 or later. Launch **Local TTS** from
-your Applications folder and open a conversation in ChatGPT or Antigravity.
+Use an Apple silicon Mac with macOS 15 or later.
+
+### Install
+
+- **Download DMG**: Grab the latest notarized `Local-TTS-<version>-arm64.dmg`
+  from [GitHub Releases](https://github.com/adam-narozniak/local-tts-with-highlighting-for-ai-agents/releases),
+  open it, and drag **Local TTS** into **Applications**.
+- **Homebrew Cask**:
+  ```sh
+  brew install --cask adam-narozniak/tap/local-tts
+  ```
+- **From source**: See [Build and install](#build-and-install) below.
+
+Launch **Local TTS** from your Applications folder and open a conversation in
+ChatGPT or Antigravity.
 
 1. Click the waveform in the menu bar. If prompted, choose **Open Accessibility
    Settings** and enable **Local TTS**. If it is missing, click **+**, press
-   **⇧⌘G**, and enter `~/Applications/Local TTS.app`.
+   **⇧⌘G**, and enter `/Applications/Local TTS.app` (or
+   `~/Applications/Local TTS.app` if you installed from source via
+   `scripts/install.sh`).
 2. Click Play beside a message or choose **Read latest reply** from the
    waveform menu. For a passage, select text within one message and choose
    **Read selection**.
@@ -99,16 +114,23 @@ Open **Settings…** from the waveform menu. Changes are saved on this Mac.
   the adjacent ×. **Jump to word** defaults to **Single click** independently
   of keyboard shortcuts. You can choose Option-click, Command-click,
   Shift-click or Off. Upgrades keep explicitly saved choices.
+- **About** shows the installed version, license and provenance links, and
+  software update controls. Signed releases check GitHub for EdDSA-signed
+  updates automatically and show a gentle menu item when a new version is
+  ready without interrupting your chat. You can turn off **Check for updates
+  automatically** at any time, or opt in to **Download updates automatically**.
+  Speech generation always runs 100% offline on this Mac.
 
 Both apps share your settings. When you switch between ChatGPT and
 Antigravity, the previous reading stops and the controls move to the
 new chat. Switching to another kind of app hides the overlays while
 audio continues. The waveform menu remembers the last chat app.
 
-The reader works offline after installation. Enabled shortcuts are
-registered while either chat app is frontmost or a reading is active. If
-another app owns a shortcut, change the assignment. Quit from the waveform
-menu to remove all controls.
+Speech generation works offline after installation (and turning off automatic
+update checks in **Settings → About** disables all network requests). Enabled
+shortcuts are registered while either chat app is frontmost or a reading is
+active. If another app owns a shortcut, change the assignment. Quit from the
+waveform menu to remove all controls.
 
 ## Scope and limitations
 
@@ -179,10 +201,15 @@ stale **Local TTS** entry from Accessibility and add the installed copy
 again. Only grant access to the build you intend to run.
 
 `scripts/build.sh` produces `dist/Local TTS.app`. The first build fetches
-pinned dependencies, the model and a standalone runtime. Plan for about
-490 MiB for the app and additional space for the build cache. Quit a running
+pinned dependencies, Sparkle, the model and a standalone runtime, verifies
+the retained notice hashes, and signs nested binaries bottom-up. Plan for about
+500 MiB for the app and additional space for the build cache. Quit a running
 copy before using `scripts/install.sh` to update `~/Applications/Local TTS.app`.
-The installed app includes the complete speech runtime.
+The installed app includes the complete offline speech runtime.
+
+To build, audit, notarize, and package a public `.dmg`, Sparkle `appcast.xml`,
+and Homebrew Cask formula, see [docs/release.md](docs/release.md) and run
+`scripts/release.sh` (or `scripts/release.sh --skip-notarize` for a local dry run).
 
 ## Development
 
@@ -292,7 +319,10 @@ see [CONTRIBUTING.md](CONTRIBUTING.md) and the
 for speech provenance and build details.
 
 Original work and the bundled V2-A word aligner weights use
-[GPL-3.0-or-later](LICENSE). See [COPYRIGHT.txt](COPYRIGHT.txt) and
+[GPL-3.0-or-later](LICENSE). See [COPYRIGHT.txt](COPYRIGHT.txt),
+[docs/licensing.md](docs/licensing.md),
+[docs/espeak-provenance.md](docs/espeak-provenance.md),
+[docs/word-aligner.md](docs/word-aligner.md), and
 [Kokoro/licenses/SOURCE.txt](Kokoro/licenses/SOURCE.txt).
-This is currently a build-from-source release. Public binary distribution
-requires additional licensing, signing and notarization work.
+Public macOS releases are signed with Apple Developer ID, notarized, and
+documented in [docs/release.md](docs/release.md).
