@@ -151,7 +151,12 @@
 The waveform status item has a native NSMenu. AppKit handles placement,
 keyboard navigation and dismissal. StatusMenu updates existing rows on
 opening. Shortcut labels are display-only badges so the opt-in shortcut
-handler remains the single owner of key registration.
+handler remains the single owner of key registration. Signed builds with a
+configured Sparkle EdDSA key also expose a reused **Check for Updates…** row
+that switches in place to **Update Available** when a scheduled check finds a
+newer release. Background update checks use Sparkle's gentle reminders and
+never steal focus from the active chat. While Settings or an update window is
+visible, overlay controls stay hidden.
 
 An error can request the menu from a playback task. Opening a menu
 synchronously inside a main-queue block stalls other queued work until
@@ -494,9 +499,19 @@ access, browser automation, a ChatGPT API key or a speech server.
 The current message snapshot, selected passage and recent speech can
 remain in memory until replaced or the app exits. The app stores preferences
 in local UserDefaults. It does not write chat history or audio files.
-The Kokoro helper disables ONNX Runtime telemetry before the native
-library loads. Build-time downloads and their pinned digests are described
-in the [speech notes](Kokoro/README.md).
+Speech generation and chat highlighting run 100% offline. The Kokoro helper
+disables ONNX Runtime telemetry before the native library loads. Build-time
+downloads and their pinned digests are described in the
+[speech notes](Kokoro/README.md).
+
+Signed release builds include [Sparkle 2](https://sparkle-project.org) for
+optional automatic updates. When enabled (the default; opt out in **Settings →
+About**), Sparkle checks GitHub Releases (`appcast.xml`) over HTTPS without
+sending system profile telemetry (`SUEnableSystemProfiling = false`) and
+verifies update downloads against the bundled Ed25519 public key and macOS
+code signature. Disabling automatic update checks stops all background network
+requests; manual **Check for Updates…** still checks on demand. See
+[docs/licensing.md](docs/licensing.md) and [docs/release.md](docs/release.md).
 
 Quit Local TTS, remove its Accessibility entry and delete the app to
 uninstall. To also remove local settings, run

@@ -37,13 +37,15 @@ final class AppModel {
         return hit.target
     }
     let shortcuts: Shortcuts
+    let updates: AppUpdates
     var settingsVisible = false
     private var visibleTarget: ChatTarget?
     // A nonactivating control or the menu may briefly make us frontmost.
-    // Only keep the previous host in that case, never through Settings.
+    // Only keep the previous host in that case, never through Settings or an update dialog.
     private var focusedChat: ChatTarget? {
         let front = NSWorkspace.shared.frontmostApplication
-        if !settingsVisible, front?.processIdentifier == ProcessInfo.processInfo.processIdentifier {
+        let ownsForegroundWindow = settingsVisible || NSApp.windows.contains { $0.isVisible && $0.styleMask.contains(.titled) }
+        if !ownsForegroundWindow, front?.processIdentifier == ProcessInfo.processInfo.processIdentifier {
             return visibleTarget
         }
         return ChatTarget(front)
@@ -74,8 +76,10 @@ final class AppModel {
     var speakers: Speakers { didSet { defaults.set(speakers.rawValue, forKey: "speakers") } }
     var policy: CodePolicy { didSet { defaults.set(policy.rawValue, forKey: "code") } }
 
-    init(defaults: UserDefaults = .standard, volume: Float = 1, directory: URL = Voice.directory) {
+    init(defaults: UserDefaults = .standard, volume: Float = 1, directory: URL = Voice.directory,
+         updates: AppUpdates? = nil) {
         self.defaults = defaults
+        self.updates = updates ?? AppUpdates(defaults: defaults)
         player = Player(defaults: defaults, volume: volume, directory: directory)
         shortcuts = Shortcuts(defaults: defaults)
         defaults.register(defaults: ["autoFollow": true, "inChat": true, "buttons": true, "speedStepHundredths": 5])

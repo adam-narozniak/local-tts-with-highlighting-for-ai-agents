@@ -70,5 +70,7 @@ changes to the verified original once per build. Only the native ONNX runtime
 ships. The web package provides the build-time protobuf schema. The helper
 implements the pinned English tokenizer directly and tests pronunciation
 against kokoro-js. When changing a dependency or model, review
-`model.json`, the graph and alignment tests, and `licenses/SOURCE.txt`.
-The supplied notices record outstanding source and distribution questions.
+`model.json`, the graph and alignment tests, `licenses/manifest.json`, and
+`licenses/SOURCE.txt`. See [docs/licensing.md](../docs/licensing.md) and
+[docs/espeak-provenance.md](../docs/espeak-provenance.md) for distribution
+notices and provenance details.

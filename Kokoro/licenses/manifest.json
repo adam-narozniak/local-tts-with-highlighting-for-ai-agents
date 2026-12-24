@@ -1,0 +1,138 @@
+{
+  "reviewed": "2026-12-24",
+  "components": {
+    "node": {
+      "version": "24.15.0",
+      "source": "https://nodejs.org/dist/v24.15.0/",
+      "license": "MIT (with bundled runtime dependencies; see NODE-LICENSE)"
+    },
+    "kokoro-model": {
+      "source": "onnx-community/Kokoro-82M-v1.0-ONNX",
+      "revision": "1939ad2a8e416c0acfeecc08a694d14ef25f2231",
+      "license": "Apache-2.0"
+    },
+    "kokoro-js": {
+      "version": "1.2.1",
+      "source": "https://registry.npmjs.org/kokoro-js/-/kokoro-js-1.2.1.tgz",
+      "license": "Apache-2.0"
+    },
+    "onnxruntime-node": {
+      "version": "1.30.0",
+      "source": "https://github.com/microsoft/onnxruntime/tree/v1.30.0",
+      "license": "MIT"
+    },
+    "phonemizer": {
+      "version": "1.2.1",
+      "source": "https://github.com/xenova/phonemizer.js/tree/6835144b7ee9043129222549c1ed2f6a27216278",
+      "packageUrl": "https://registry.npmjs.org/phonemizer/-/phonemizer-1.2.1.tgz",
+      "license": "Apache-2.0 wrapper; embedded eSpeak NG is GPL-3.0-or-later"
+    },
+    "sparkle": {
+      "version": "2.11.1",
+      "source": "https://github.com/sparkle-project/Sparkle/tree/2.11.1",
+      "license": "MIT (with BSD-2-Clause, MIT, and zlib external notices)"
+    }
+  },
+  "files": {
+    "Kokoro/word-aligner.onnx": {
+      "sha256": "0706a4bcf164fba7d87ce3e632a6b42a58d2a4c655146d4021cba61fb2d79947"
+    },
+    "Resources/licenses/SPARKLE-LICENSE.txt": {
+      "sources": [
+        "https://github.com/sparkle-project/Sparkle/blob/2.11.1/LICENSE"
+      ],
+      "sha256": "389a4e4e9a32f059775b13a06e25a591445ba229d2838d26dd3e7c0c45127cfe"
+    },
+    "Kokoro/licenses/onnxruntime-LICENSE.txt": {
+      "sources": [
+        "https://github.com/microsoft/onnxruntime/blob/v1.30.0/LICENSE"
+      ],
+      "sha256": "2f07c72751aed99790b8a4869cf2311df85a860b22ded05fa22803587a48922c"
+    },
+    "Kokoro/licenses/onnxruntime-ThirdPartyNotices.txt": {
+      "sources": [
+        "https://github.com/microsoft/onnxruntime/blob/v1.30.0/ThirdPartyNotices.txt"
+      ],
+      "sha256": "143764b952fdb1a7c69ce653bfba74a7744d6a8a573bfb73e235fba356c83de3"
+    },
+    "Kokoro/licenses/espeak-ng-COPYING.txt": {
+      "sources": [
+        "https://github.com/espeak-ng/espeak-ng/blob/b774a8fd712e2b43510c1cb6c2b8cd3f22fe0a86/COPYING"
+      ],
+      "sha256": "8ceb4b9ee5adedde47b31e975c1d90c73ad27b6b165a1dcd80c7c545eb65b903"
+    },
+    "Kokoro/licenses/espeak-ng-ATTRIBUTION.txt": {
+      "sources": [
+        "https://github.com/espeak-ng/espeak-ng/blob/b774a8fd712e2b43510c1cb6c2b8cd3f22fe0a86/src/libespeak-ng",
+        "https://github.com/espeak-ng/espeak-ng/blob/b774a8fd712e2b43510c1cb6c2b8cd3f22fe0a86/src/ucd-tools",
+        "https://github.com/espeak-ng/espeak-ng/blob/b774a8fd712e2b43510c1cb6c2b8cd3f22fe0a86/src/speechPlayer",
+        "https://github.com/espeak-ng/espeak-ng/blob/b774a8fd712e2b43510c1cb6c2b8cd3f22fe0a86/emscripten",
+        "https://github.com/espeak-ng/espeak-ng/blob/b774a8fd712e2b43510c1cb6c2b8cd3f22fe0a86/dictsource/en_rules",
+        "https://github.com/espeak-ng/espeak-ng/blob/b774a8fd712e2b43510c1cb6c2b8cd3f22fe0a86/phsource",
+        "https://github.com/espeak-ng/espeak-ng/blob/b774a8fd712e2b43510c1cb6c2b8cd3f22fe0a86/espeak-ng-data"
+      ],
+      "sha256": "74a62606662cf6ad154e7bf86100326cc485aab8ce5394f2576f878bb6b53691"
+    },
+    "Kokoro/licenses/unicode-COPYING.txt": {
+      "sources": [
+        "https://github.com/espeak-ng/espeak-ng/blob/b774a8fd712e2b43510c1cb6c2b8cd3f22fe0a86/COPYING.UCD"
+      ],
+      "sha256": "be029c50df83105a810e391778b6edcb522d6cb4b4e142332aca54437a499bf7"
+    },
+    "Kokoro/licenses/emscripten-LICENSE.txt": {
+      "sources": [
+        "https://github.com/emscripten-core/emscripten/blob/cfe2bdfe2692457cb5f5770672f6e5ccb3ffc2f2/LICENSE",
+        "https://github.com/emscripten-core/emscripten/blob/7a5d93b50f6a3a35e85a0d2fc9e667b8498e6aed/LICENSE"
+      ],
+      "sha256": "620a78084fc7ca97c0b5dea9abf891f3ffcadfdbf305276f099c9c4e12fc1d86"
+    },
+    "Kokoro/licenses/musl-COPYRIGHT.txt": {
+      "sources": [
+        "https://github.com/emscripten-core/emscripten/blob/cfe2bdfe2692457cb5f5770672f6e5ccb3ffc2f2/system/lib/libc/musl/COPYRIGHT",
+        "https://github.com/emscripten-core/emscripten/blob/7a5d93b50f6a3a35e85a0d2fc9e667b8498e6aed/system/lib/libc/musl/COPYRIGHT"
+      ],
+      "sha256": "f9bc4423732350eb0b3f7ed7e91d530298476f8fec0c6c427a1c04ade22655af"
+    },
+    "Kokoro/licenses/llvm-compiler-rt-LICENSE.txt": {
+      "sources": [
+        "https://github.com/emscripten-core/emscripten/blob/cfe2bdfe2692457cb5f5770672f6e5ccb3ffc2f2/system/lib/compiler-rt/LICENSE.TXT",
+        "https://github.com/emscripten-core/emscripten/blob/7a5d93b50f6a3a35e85a0d2fc9e667b8498e6aed/system/lib/compiler-rt/LICENSE.TXT"
+      ],
+      "sha256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d"
+    },
+    "Kokoro/licenses/llvm-libcxx-LICENSE.txt": {
+      "sources": [
+        "https://github.com/emscripten-core/emscripten/blob/cfe2bdfe2692457cb5f5770672f6e5ccb3ffc2f2/system/lib/libcxx/LICENSE.TXT",
+        "https://github.com/emscripten-core/emscripten/blob/7a5d93b50f6a3a35e85a0d2fc9e667b8498e6aed/system/lib/libcxx/LICENSE.TXT"
+      ],
+      "sha256": "539dd7aed86e8a4f12cbdd0e6c50c189c7d74847e4fecc64ce2c6ee3a01da38b"
+    },
+    "Kokoro/licenses/llvm-libcxxabi-LICENSE.txt": {
+      "sources": [
+        "https://github.com/emscripten-core/emscripten/blob/cfe2bdfe2692457cb5f5770672f6e5ccb3ffc2f2/system/lib/libcxxabi/LICENSE.TXT",
+        "https://github.com/emscripten-core/emscripten/blob/7a5d93b50f6a3a35e85a0d2fc9e667b8498e6aed/system/lib/libcxxabi/LICENSE.TXT"
+      ],
+      "sha256": "e2b35be49f7284a45b7baca8fc7b3ab7440e7902392b2528a457816b5bb2a15c"
+    },
+    "Kokoro/licenses/llvm-libunwind-LICENSE.txt": {
+      "sources": [
+        "https://github.com/emscripten-core/emscripten/blob/cfe2bdfe2692457cb5f5770672f6e5ccb3ffc2f2/system/lib/libunwind/LICENSE.TXT",
+        "https://github.com/emscripten-core/emscripten/blob/7a5d93b50f6a3a35e85a0d2fc9e667b8498e6aed/system/lib/libunwind/LICENSE.TXT"
+      ],
+      "sha256": "b5efebcaca80879234098e52d1725e6d9eb8fb96a19fce625d39184b705f7b6d"
+    },
+    "Kokoro/licenses/llvm-libc-LICENSE.txt": {
+      "sources": [
+        "https://github.com/emscripten-core/emscripten/blob/7a5d93b50f6a3a35e85a0d2fc9e667b8498e6aed/system/lib/llvm-libc/LICENSE.TXT"
+      ],
+      "sha256": "ebcd9bbf783a73d05c53ba4d586b8d5813dcdf3bbec50265860ccc885e606f47"
+    },
+    "Kokoro/licenses/runtime-source-NOTICES.txt": {
+      "sources": [
+        "https://github.com/emscripten-core/emscripten/tree/cfe2bdfe2692457cb5f5770672f6e5ccb3ffc2f2/system/lib",
+        "https://github.com/emscripten-core/emscripten/tree/7a5d93b50f6a3a35e85a0d2fc9e667b8498e6aed/system/lib"
+      ],
+      "sha256": "7ce2f67a0e73fbfeb90b40c4f12ae770ca048f581f3a522274307cf57b293ee1"
+    }
+  }
+}

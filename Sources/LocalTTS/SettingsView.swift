@@ -4,7 +4,8 @@ import SwiftUI
 
 struct SettingsView: View {
     enum Page: String, CaseIterable {
-        case reading = "Reading", highlights = "Highlighting", tables = "Tables", shortcuts = "Shortcuts"
+        case reading = "Reading", highlights = "Highlighting", tables = "Tables",
+             shortcuts = "Shortcuts", about = "About"
     }
 
     @Bindable var model: AppModel
@@ -33,6 +34,8 @@ struct SettingsView: View {
                     } footer: {
                         Text("Jump to a word and play from there, even when paused.")
                     }
+                case .about:
+                    AboutSettings(updates: model.updates)
                 }
             }
             .formStyle(.grouped)
@@ -181,5 +184,50 @@ private struct HighlightSettings: View {
             get: { Color(rgb: model.highlight[keyPath: key]) },
             set: { if let value = NSColor($0).rgb { model.highlight[keyPath: key] = value } }
         ), supportsOpacity: false)
+    }
+}
+
+private struct AboutSettings: View {
+    @Bindable var updates: AppUpdates
+
+    var body: some View {
+        Section {
+            Toggle("Check for updates automatically", isOn: $updates.automaticallyChecksForUpdates)
+            Toggle("Download updates automatically", isOn: $updates.automaticallyDownloadsUpdates)
+                .disabled(!updates.automaticallyChecksForUpdates)
+            LabeledContent {
+                Button(updates.availableVersion == nil ? "Check for Updates…" : "Install Update…") {
+                    updates.checkForUpdates()
+                }
+                .disabled(!updates.isConfigured || !updates.canCheckForUpdates)
+            } label: {
+                if let available = updates.availableVersion {
+                    Text("Version \(available) is available.")
+                } else if !updates.isConfigured {
+                    Text("Automatic updates are enabled in signed releases.")
+                } else if updates.automaticallyChecksForUpdates {
+                    Text("Checks for signed updates on GitHub.")
+                } else {
+                    Text("Automatic update checks are off.")
+                }
+            }
+        } header: {
+            Text("Updates")
+        } footer: {
+            Text("Speech generation always runs 100% offline on this Mac. Only update checks contact GitHub.")
+        }
+        Section("Local TTS") {
+            LabeledContent("Version", value: updates.version.display)
+            LabeledContent("License", value: "GPL-3.0-or-later")
+            if let license = updates.bundledDocumentURL(named: "LICENSE.txt") {
+                Button("Open License") { NSWorkspace.shared.open(license) }
+            }
+            if let source = updates.bundledDocumentURL(named: "Kokoro/licenses/SOURCE.txt") {
+                Button("Open Source & Provenance") { NSWorkspace.shared.open(source) }
+            }
+            if let notices = updates.bundledDocumentURL(named: "THIRD-PARTY-NOTICES.txt") {
+                Button("Open Third-Party Notices") { NSWorkspace.shared.open(notices) }
+            }
+        }
     }
 }
