@@ -1,0 +1,19 @@
+Local TTS with Highlighting for AI Agents
+Copyright (C) 2026 Adam Narożniak
+SPDX-License-Identifier: GPL-3.0-or-later
+
+You may redistribute and/or modify the original project source code,
+documentation and Local TTS V2-A word aligner weights (Kokoro/word-aligner.onnx)
+under the terms of the GNU General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option) any
+later version.
+
+This program is distributed in the hope that it will be useful, but WITHOUT ANY
+WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A
+PARTICULAR PURPOSE. See the GNU General Public License for more details.
+
+A copy of the GNU General Public License accompanies this program in LICENSE
+(LICENSE.txt in app builds). Third-party code, models, data, artwork and
+quoted fixtures retain their own copyright and license terms; this notice does
+not replace those terms or claim authorship of that material. The grant above
+covers original project code and documentation, not third-party trademarks.

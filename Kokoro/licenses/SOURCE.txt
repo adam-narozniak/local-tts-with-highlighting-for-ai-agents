@@ -1,0 +1,43 @@
+Local TTS with Highlighting for AI Agents — speech dependency origin and source status
+
+Original software copyright 2026 Adam Narożniak (GPL-3.0-or-later).
+The source tree contains LICENSE, COPYRIGHT.txt and Kokoro/package-lock.json.
+These credits apply to local development builds. Complete source availability
+for distribution has not been established.
+
+Kokoro model, English voice packs, tokenizer and adapted pronunciation rules
+  https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/tree/1939ad2a8e416c0acfeecc08a694d14ef25f2231
+  https://registry.npmjs.org/kokoro-js/-/kokoro-js-1.2.1.tgz
+  KOKORO-LICENSE (Apache 2.0)
+  The build patches excitation noise, phase and inverse-transform scaling
+  and exposes model durations and prosody for alignment. The local frontend
+  adapts kokoro-js 1.2.1's normalization and pronunciation.
+
+Node.js 24.15.0 for Apple silicon, including runtime dependencies
+  https://nodejs.org/dist/v24.15.0/
+  NODE-LICENSE
+
+Microsoft ONNX Runtime 1.30.0 (native Node binding and common API)
+  https://github.com/microsoft/onnxruntime/tree/v1.30.0
+  onnxruntime-LICENSE.txt and onnxruntime-ThirdPartyNotices.txt
+  The upstream notice compilation also covers other platforms and optional code.
+
+phonemizer 1.2.1, including its embedded eSpeak NG engine and data
+  https://github.com/xenova/phonemizer.js/tree/6835144b7ee9043129222549c1ed2f6a27216278
+  https://registry.npmjs.org/phonemizer/-/phonemizer-1.2.1.tgz
+  PHONEMIZER-LICENSE covers the JavaScript wrapper. The eSpeak GPL, attribution,
+  Unicode and Emscripten runtime notices are supplied separately in this folder.
+  Some runtime notices cover optional components.
+
+The publisher supplies generated engine code and data. A complete matching
+native build recipe remains unverified. These source references are inferred
+from engine behavior, data and runtime version comparisons in Local TTS with
+Highlighting (https://github.com/adam-narozniak/local-tts-with-highlighting)
+and have not been confirmed by the publisher.
+
+  https://github.com/espeak-ng/espeak-ng/tree/b774a8fd712e2b43510c1cb6c2b8cd3f22fe0a86
+  https://github.com/emscripten-core/emscripten/tree/cfe2bdfe2692457cb5f5770672f6e5ccb3ffc2f2
+
+Before distributing the app, review licensing and make matching source and
+build materials available to recipients. Include the V2-A word aligner's
+source and distribution status in that review.

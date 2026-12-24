@@ -1,0 +1,21 @@
+{
+  "name": "local-tts-kokoro",
+  "private": true,
+  "license": "GPL-3.0-or-later",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "test:bundle": "node --test tests/bundle.integration.mjs"
+  },
+  "dependencies": {
+    "onnxruntime-node": "1.30.0",
+    "phonemizer": "1.2.1"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "kokoro-js": "1.2.1",
+    "onnxruntime-web": "1.30.0"
+  }
+}
