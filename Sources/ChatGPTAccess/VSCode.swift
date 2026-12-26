@@ -95,9 +95,18 @@ enum VSCode: WebChatParser {
                 if let previous = rows[row.index] {
                     guard row.sticky != previous.sticky else { return }
                     var visible = row.sticky ? row : previous
-                    var original = row.sticky ? previous.turn : row.turn
-                    original.content = visible.turn.content
-                    visible.turn = original
+                    let original = row.sticky ? previous : row
+                    var turn = original.turn
+                    turn.content = visible.turn.content
+                    // The pinned preview hides every paragraph after the
+                    // first. Load the full body as well if still mounted.
+                    if turn.role == .user, turn.content.count == 1,
+                       turn.content[0].classes.contains("chat-request-has-more"),
+                       original.turn.content.count == 1, let body = original.turn.content.first {
+                        turn.content.append(body)
+                        pane.clips[body.id] = original.element
+                    }
+                    visible.turn = turn
                     rows[row.index] = visible
                 } else {
                     rows[row.index] = row
@@ -119,7 +128,7 @@ enum VSCode: WebChatParser {
                 }
                 pinned = row.sticky ? row.element : nil
                 if row.sticky { pane.stickyPrompts.insert(turn.id) }
-                for body in turn.content { pane.clips[body.id] = row.element }
+                for body in turn.content where pane.clips[body.id] == nil { pane.clips[body.id] = row.element }
             } else {
                 pane.pinnedAbove[turn.id] = pinned
             }
@@ -200,9 +209,25 @@ enum VSCode: WebChatParser {
     static func transcript(_ turns: [Transcript.Blocks], streaming: Bool, pane: ChatPane = .main) -> Transcript {
         let messages = turns.map { turn in
             var result = turn
-            result.content = turn.content.map(normalize).flatMap(WebChatPane.paragraphs)
+            let bodies = turn.content.map(normalize).map(WebChatPane.paragraphs)
+            if turn.role == .user, bodies.count == 2, turn.content[0].classes.contains("chat-request-has-more") {
+                // Use the copy's source IDs only for a matching prefix.
+                // Never splice a stale revision into the original prompt.
+                let preview = bodies[0], full = bodies[1]
+                result.content = full
+                if preview.elementsEqual(full.prefix(preview.count), by: sameContent) {
+                    result.content.replaceSubrange(preview.indices, with: preview)
+                }
+            } else {
+                result.content = bodies.flatMap { $0 }
+            }
             return result
         }
         return Transcript(turns: messages, streaming: streaming, pane: pane, excluding: excluded)
+    }
+
+    private static func sameContent(_ a: Node, _ b: Node) -> Bool {
+        a.role == b.role && a.subrole == b.subrole && a.text.utf16.elementsEqual(b.text.utf16)
+            && a.children.elementsEqual(b.children, by: sameContent)
     }
 }

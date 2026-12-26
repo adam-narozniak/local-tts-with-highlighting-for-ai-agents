@@ -201,27 +201,13 @@ final class HighlightView: NSView {
 }
 
 final class MessageButton: NSButton {
-    static let targetSize: CGFloat = 36
+    static let targetSize = MessageAnchors.buttonSize
     private static let diameter: CGFloat = 28
     private var pause = false
     private var hovering = false
 
-    /// The anchor's x is the shared conversation margin, even for a short
-    /// right-aligned user bubble. Never put a hit target over the sidebar,
-    /// composer or original text. Keep the same size for every visible row.
     static func frame(for anchor: CGRect, in viewport: CGRect?, allowNarrow: Bool = false) -> CGRect? {
-        let left = viewport?.minX ?? -.infinity
-        let width = min(targetSize, (anchor.minX - left - 1).rounded(.down))
-        // A split pane can have only 16 points before the text.
-        // Keep a tall click target in the gutter as the circle shrinks.
-        guard width >= (allowNarrow ? 14 : 26) else { return nil }
-        let height: CGFloat = width < 26 ? 30 : width
-        let x = max(left, anchor.minX - MessageAnchors.buttonOffset)
-        // Round ties in the same direction above and below the main
-        // display. Chromium can report the same line as 17 or 18 pt high.
-        let box = CGRect(x: x, y: floor(anchor.midY - height / 2 + 0.5), width: width, height: height)
-        if let viewport, !viewport.contains(box) { return nil }
-        return box
+        MessageAnchors.buttonFrame(for: anchor, in: viewport, allowNarrow: allowNarrow)
     }
 
     override init(frame: NSRect) {

@@ -6,6 +6,26 @@ import Foundation
 package struct MessageAnchors {
     /// Maximum distance from the shared column to the left of the Play panel.
     package static let buttonOffset: CGFloat = 40
+    package static let buttonSize: CGFloat = 36
+
+    /// The anchor's x is the shared conversation margin, even for a short
+    /// right-aligned user bubble. Never put a hit target over the sidebar,
+    /// composer or original text. Keep the same size for every visible row.
+    package static func buttonFrame(for anchor: CGRect, in viewport: CGRect?, allowNarrow: Bool,
+                                    avoiding control: CGRect = .null) -> CGRect? {
+        let left = viewport?.minX ?? -.infinity
+        let width = min(buttonSize, (anchor.minX - left - 1).rounded(.down))
+        // A split pane can have only 16 points before the text.
+        // Keep a tall click target in the gutter as the circle shrinks.
+        guard width >= (allowNarrow ? 14 : 26) else { return nil }
+        let height: CGFloat = width < 26 ? 30 : width
+        let x = max(left, anchor.minX - MessageAnchors.buttonOffset)
+        // Round ties in the same direction above and below the main
+        // display. Chromium can report the same line as 17 or 18 pt high.
+        let box = CGRect(x: x, y: floor(anchor.midY - height / 2 + 0.5), width: width, height: height)
+        if let viewport, !viewport.contains(box) { return nil }
+        return box.intersects(control) ? nil : box
+    }
 
     let viewport: CGRect
     let column: CGRect?

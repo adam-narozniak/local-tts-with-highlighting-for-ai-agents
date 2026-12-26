@@ -157,3 +157,36 @@ private func panes(_ sessions: [Node]) -> [WebChatPane] {
     #expect(result.runs.map(\.sourceID) == ["participant", "request"])
     #expect(result.runs.map(\.isLink) == [true, false])
 }
+
+@Test func vsCodeReservesBothEndsOfTheTimelineHandle() {
+    let list = CGRect(x: 0, y: 0, width: 380, height: 300)
+    func fits(center: CGFloat, handle: CGRect) -> Bool {
+        let line = CGRect(x: VSCode.contentColumn(in: list).minX, y: center - 8, width: 130, height: 16)
+        return MessageAnchors.buttonFrame(for: line, in: list, allowNarrow: true, avoiding: handle) != nil
+    }
+    for height: CGFloat in [12, 60] {
+        let handle = CGRect(x: 4, y: 100, width: 16, height: height)
+        #expect(!fits(center: handle.minY - 14, handle: handle))
+        #expect(!fits(center: handle.minY + 5, handle: handle))
+        #expect(!fits(center: handle.maxY + 14, handle: handle))
+        #expect(fits(center: handle.maxY + 16, handle: handle))
+        #expect(fits(center: handle.minY + 5, handle: handle.offsetBy(dx: 30, dy: 0)))
+    }
+}
+
+@Test func vsCodeReadsFullMountedPromptWithShorterPinnedPreview() throws {
+    let first = group("first", [], [text("start", "🧭 First.")])
+    let second = group("second", [], [text("end", "Second.")])
+    let request = row(0, "request", [markdown("original", [first, second], clickable: true)])
+    for caption in ["🧭 First.", "Older revision."] {
+        var preview = markdown("preview", [group("visible", [], [text("label", caption)])])
+        preview.classes.insert("chat-request-has-more")
+        let copy = row(0, "request", [preview], pinned: true)
+        let chat = try #require(panes([session("panel", [request], pinned: copy)]).first)
+        let passage = try #require(VSCode.transcript(chat.turns, streaming: false).passages.first)
+        #expect(passage.message.text == "🧭 First.\nSecond.")
+        #expect(passage.runs.map(\.sourceID) == [caption == "🧭 First." ? "label" : "start", "end"])
+        #expect(passage.runs.last?.range.location == 10)
+        #expect(chat.clips == ["preview": "clone-0", "original": "row-0"])
+    }
+}

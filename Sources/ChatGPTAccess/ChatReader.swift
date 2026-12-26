@@ -196,7 +196,9 @@ private final class PaneReader {
         let layout = MessageAnchors(viewport: sample.viewport, column: sample.capture.contentColumn)
         var rows = firstLines(messages, in: sample, layout: layout, checkMovement: checkMovement)
         if let handle = sample.capture.timelineRail?.handle?.frame {
-            rows = rows.filter { !handle.insetBy(dx: 0, dy: 15).contains(CGPoint(x: handle.midX, y: $0.value.midY)) }
+            rows = rows.filter {
+                MessageAnchors.buttonFrame(for: $0.value, in: sample.viewport, allowNarrow: true, avoiding: handle) != nil
+            }
         }
         guard sample.capture.canAnchorLastLine else { return rows }
         // A ChatGPT side tab can open at the end of a long reply.
