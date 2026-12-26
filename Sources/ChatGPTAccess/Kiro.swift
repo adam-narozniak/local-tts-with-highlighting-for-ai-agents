@@ -32,6 +32,7 @@ enum Kiro: WebChatParser {
             || !node.classes.isDisjoint(with: [
                 "kiro-sign-in-overlay-visible", "monaco-editor", "xterm", "hidden", "sr-only", "katex",
                 "kiro-icon", "codicon", "kiro-session-messages", "kiro-session-message",
+                "kiro-document-strip", "image-strip",
                 "agent-thought-content", "tool-call-group-content", "kiro-turn-usage-summary",
                 "kiro-more-options", "kiro-steering-response", "kiro-user-input-card", "collapsible-content"
             ])
@@ -151,6 +152,7 @@ enum Kiro: WebChatParser {
     }
 
     private static func isBlock(_ node: Node) -> Bool {
+        guard !excluded(node) else { return false }
         if node.role == "AXGroup" {
             return node.classes.isEmpty && node.subrole.isEmpty || isFence(node) || quote(node)
         }
@@ -179,6 +181,7 @@ enum Kiro: WebChatParser {
         if isFence(node) {
             // The language title is a bare text sibling of the token group.
             result.children = node.children.filter { $0.role != "AXStaticText" && !$0.classes.contains("sticky") }
+            result.unloadedCode = result.children.isEmpty && node.subrole == "AXEmptyGroup"
         }
         result.children = result.children.map(normalize)
         return result

@@ -1,4 +1,5 @@
 import Foundation
+import struct ReaderCore.Reading
 import Testing
 @testable import ChatGPTAccess
 
@@ -181,4 +182,43 @@ private func panes(_ sessions: [Node], signedOut: Bool = false) -> [WebChatPane]
     }.first)
     let result = Kiro.transcript(pane.turns, streaming: false)
     #expect(result.passages.map(\.message.text) == ["First paragraph.\nSecond paragraph."])
+}
+
+@Test func kiroStopsAtCodeEvenWhenChromiumUnloadsTheFence() throws {
+    let empty = Node(id: "fence", role: "AXGroup", subrole: "AXEmptyGroup",
+                     classes: ["bg-sidebar", "rounded-xl", "flex-col"])
+    let loaded = group("fence", empty.classes, [
+        Node(id: "code", role: "AXGroup", subrole: "AXCodeStyleGroup", classes: ["[counter-reset:line]"],
+             children: [text("line", "f()")])
+    ])
+    for fence in [empty, loaded] {
+        let reply = Transcript.Blocks(id: "r", role: .assistant, content: [
+            text("before", "Before."), fence, text("after", "After.")
+        ])
+        let result = try #require(Kiro.transcript([reply], streaming: false).passages.first)
+        let passage = result.message.passage
+        let stopped = Reading([passage], policy: .stop)
+        #expect(stopped.stoppedAtCode && stopped.text == "Before.")
+        #expect(Reading([passage], policy: .skip).text == "Before.\n\nAfter.")
+        #expect(result.runs.last?.sourceID == "after")
+    }
+    let codeOnly = Transcript.Blocks(id: "code", role: .assistant, content: [empty])
+    let passages = Kiro.transcript([codeOnly], streaming: false).passages.map(\.message.passage)
+    #expect(Reading(passages, policy: .stop).stoppedAtCode)
+    #expect(Reading(passages, policy: .read).words.isEmpty)
+}
+
+@Test func kiroSkipsFlattenedAttachmentsBesidePromptLists() throws {
+    let items = [["kiro-document-strip"], ["image-strip"], ["list-disc"]].enumerated().map { index, classes in
+        Node(id: "list-\(index)", role: "AXList", classes: Set(classes),
+             children: [group("item-\(index)", [], [text("t-\(index)", index == 2 ? "Visible" : "Filename")])])
+    }
+    var chat = session("main", [])
+    chat.children[0].children = items
+    let pane = try #require(Kiro.panes(in: webview(chat)) { id in
+        id == "main-timeline" ? CGRect(x: 0, y: 0, width: 450, height: 600)
+            : CGRect(x: 234, y: 32, width: 200, height: 60)
+    }.first)
+    #expect(pane.turns.first?.content.map(\.id) == ["list-2"])
+    #expect(Kiro.transcript(pane.turns, streaming: false).passages.map(\.message.text) == ["Visible"])
 }

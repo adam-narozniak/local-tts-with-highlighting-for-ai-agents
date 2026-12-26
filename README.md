@@ -188,8 +188,9 @@ as embedded Monaco editors are excluded. Inline code remains readable.
 
 In Kiro, open the agent chat. The reply's Play button sits beside the
 Kiro label. Scroll back to the label if it has moved out of view. The
-reader skips reasoning, tool panels, checkpoints and usage details.
-Only messages loaded in the session are available.
+reader skips reasoning, tool panels, attachments, checkpoints and usage
+details. Kiro can unload offscreen code. Stop at Code still recognizes
+the boundary. Scroll the block into view to hear it with Read Code.
 
 In Antigravity, Local TTS recognizes the English speaker labels “You said”
 and “Agent said” in both conversations. It reads visible inline link

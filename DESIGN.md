@@ -150,7 +150,9 @@
    these renderers, so the reader uses the process and native AX element
    identity. Kiro 1.7.76 exposes Markdown paragraphs as direct timeline
    children. The reader uses the checkpoint, speaker label, message actions
-   and bubble alignment to group these paragraphs. The input controls
+   and bubble alignment to group these paragraphs. A code block that
+   becomes an empty Accessibility group retains a newline marked as code,
+   with no glyph or spoken placeholder. The input controls
    indicate a running reply. The eight-point text margin leaves no room
    for Play, so replies use the space after the speaker label. To verify,
    use an empty folder and two sample prompts long enough to show a

@@ -310,6 +310,7 @@ struct Node: Sendable {
     var columnHeaders: Set<String> = []
     var identifier = ""
     var startsParagraph = false
+    var unloadedCode = false
     var inlineLinks: [NSRange] = []
 
     var isEditor: Bool {
@@ -577,6 +578,15 @@ struct Transcript {
         var lastParagraph: String?
         var lastCodeBlock: String?
 
+        /// A virtualized fence still separates two prose sections. Reserve
+        /// one silent UTF-16 unit for Stop and Skip, with no AX glyph target.
+        mutating func reserveCodeBoundary() {
+            blocks.append(NSRange(location: text.utf16.count, length: 1))
+            text += "\n"
+            lastParagraph = nil
+            lastCodeBlock = nil
+        }
+
         mutating func append(_ node: Node, paragraph: String, codeBlock: String?, link: Bool) {
             guard !node.text.isEmpty else { return }
             let sameLine = paragraph == lastParagraph
@@ -632,7 +642,8 @@ struct Transcript {
 
     private mutating func finish() {
         defer { turn = nil }
-        guard let turn, !turn.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard let turn, !turn.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || turn.runs.isEmpty && !turn.blocks.isEmpty else { return }
         let message = ChatMessage(id: turn.id, role: turn.role, text: turn.text, codeRanges: turn.blocks,
                                   tables: turn.tables)
         passages.append(Passage(message: message, runs: turn.runs, in: pane))
@@ -642,6 +653,7 @@ struct Transcript {
                                 inFooter: Bool = false, inLink: Bool = false,
                                 excluding: (Node) -> Bool = { _ in false }) {
         guard !node.excluded, !excluding(node) else { return }
+        if node.unloadedCode { turn?.reserveCodeBoundary(); return }
         if node.suppliesText(hasChildren: !node.children.isEmpty) {
             if !inFooter {
                 turn?.append(node, paragraph: node.startsParagraph ? node.id : paragraph ?? node.id, codeBlock: codeBlock,
