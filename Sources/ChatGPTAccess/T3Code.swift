@@ -100,7 +100,7 @@ enum T3Code: WebChatParser {
         }
         if isBubble(node) {
             var turn = Transcript.Blocks(id: node.id, role: .user)
-            for child in node.children { prompt(child, into: &turn) }
+            for child in node.children { prompt(child, into: &turn, clips: &pane.clips) }
             pane.turns.append(turn)
             return
         }
@@ -150,15 +150,18 @@ enum T3Code: WebChatParser {
         return WordGeometry.visiblePart(of: rect, in: visible)
     }
 
-    private static func prompt(_ node: Node, into turn: inout Transcript.Blocks) {
+    private static func prompt(_ node: Node, into turn: inout Transcript.Blocks,
+                               clips: inout [String: String], scroller: String? = nil) {
         guard !excluded(node), !node.isLink, !isSpeaker(node), node.role != "AXWebArea",
               !isBubble(node), !isTimeline(node) else { return }
         if node.classes.contains("user-message-markdown") || node.classes == ["relative"]
             || node.classes.isSuperset(of: ["relative", "max-h-44", "overflow-hidden"]) {
             turn.content.append(node)
+            clips[node.id] = scroller
             return
         }
-        for child in node.children { prompt(child, into: &turn) }
+        let clip = node.classes.isSuperset(of: ["max-h-96", "overflow-auto"]) ? node.id : scroller
+        for child in node.children { prompt(child, into: &turn, clips: &clips, scroller: clip) }
     }
 
     private static func isMarkdown(_ node: Node) -> Bool {
@@ -182,6 +185,32 @@ enum T3Code: WebChatParser {
     static func clips(_ node: Node) -> Bool {
         node.classes.contains("diffs") || node.classes.contains("overflow-auto")
             || node.classes.isSuperset(of: ["overflow-hidden", "max-h-44"])
+    }
+
+    /// LegendList recycles slots. Chromium pins offscreen row frames to the
+    /// viewport edge, but the first glyph usually retains its unclipped top.
+    static func ordered(_ turns: [Transcript.Blocks], rowTop: (String) -> CGFloat?,
+                        textTop: (String) -> CGFloat?) -> [Transcript.Blocks] {
+        func firstText(_ node: Node) -> CGFloat? {
+            if node.role == "AXStaticText" || node.isLink && node.children.isEmpty {
+                return textTop(node.id)
+            }
+            for child in node.children {
+                if let top = firstText(child) { return top }
+            }
+            return nil
+        }
+        var positioned = [(turn: Transcript.Blocks, y: CGFloat)]()
+        for turn in turns {
+            var top: CGFloat?
+            for body in turn.content {
+                top = firstText(body)
+                if top != nil { break }
+            }
+            guard let y = top ?? rowTop(turn.id) else { return turns }
+            positioned.append((turn, y))
+        }
+        return positioned.sorted { $0.y < $1.y }.map(\.turn)
     }
 
     static func transcript(_ turns: [Transcript.Blocks], streaming: Bool, pane: ChatPane = .main) -> Transcript {

@@ -1118,15 +1118,15 @@ private extension Capture {
                     guard let element = elements[body.id] else { return nil }
                     let clip = candidate.clips[body.id].flatMap { elements[$0] }
                     return try pane.read(element, depth: 0, inThread: true, inFooter: false,
-                                         clamped: clip != nil, clipContainers: clip.map { [$0] } ?? [])
+                                         clamped: host == .devin && clip != nil, clipContainers: clip.map { [$0] } ?? [])
                 }
             }
             if host == .t3Code {
-                // LegendList can recycle list slots in a different order than
-                // the displayed messages. Keep AX order where clipped tops tie.
-                let tops = turns.compactMap { elements[$0.id]?.frame?.minY }
-                if tops.count == turns.count {
-                    turns = zip(turns, tops).sorted { $0.1 < $1.1 }.map(\.0)
+                turns = T3Code.ordered(turns, rowTop: { elements[$0]?.frame?.minY }) { id in
+                    guard let source = pane.sources[id], !source.text.isEmpty else { return nil }
+                    let range = (source.text as NSString).rangeOfComposedCharacterSequence(at: 0)
+                    guard let box = source.bounds(range), box.height > 1 else { return nil }
+                    return box.minY
                 }
             }
             let transcript = parser.transcript(turns, streaming: candidate.streaming, pane: id)

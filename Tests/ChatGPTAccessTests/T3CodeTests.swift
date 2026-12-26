@@ -117,3 +117,26 @@ private func panes(_ nodes: [Node]) -> [WebChatPane] {
     let idle = try #require(panes([session("main", [body])]).first)
     #expect(!T3Code.transcript(idle.turns, streaming: idle.streaming).isStreaming)
 }
+
+@Test func t3CodePreservesNestedPromptScrollBounds() throws {
+    let body = group("body", ["relative"], [group("p", [], [text("prompt", "A long request.")])])
+    let scroll = group("scroll", ["px-3", "pb-3", "max-h-96", "overflow-auto"], [group("wrapper", [], [body])])
+    let bubble = group("bubble", ["relative", "min-w-0", "max-w-[80%]", "rounded-2xl", "text-message-foreground"], [
+        author("sender", "Agent"), group("fold", ["overflow-hidden", "rounded-b-2xl"], [scroll])
+    ])
+    let pane = try #require(panes([session("main", [bubble, reply("a", [text("r", "OK.")])])]).first)
+    #expect(pane.clips == ["body": "scroll"])
+    #expect(T3Code.transcript(pane.turns, streaming: false).passages.map(\.message.text) == ["A long request.", "OK."])
+}
+
+@Test func t3CodeOrdersRecycledRowsWithTiedFrames() {
+    let rows = ["latest", "first", "earlier", "lastPrompt"].map {
+        Transcript.Blocks(id: $0, role: $0 == "first" || $0 == "lastPrompt" ? .user : .assistant,
+                          content: [group($0 + "-body", [], [text($0 + "-leaf", "Text")])])
+    }
+    let frames: [String: CGFloat] = ["first": 89, "earlier": 89, "lastPrompt": 816, "latest": 816]
+    let glyphs: [String: CGFloat] = ["first-leaf": -582, "earlier-leaf": -120, "lastPrompt-leaf": 981, "latest-leaf": 1056]
+    let turns = T3Code.ordered(rows, rowTop: { frames[$0] }, textTop: { glyphs[$0] })
+    #expect(turns.map(\.id) == ["first", "earlier", "lastPrompt", "latest"])
+    #expect(T3Code.transcript(turns, streaming: true).isStreaming)
+}
