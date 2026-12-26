@@ -1009,6 +1009,9 @@ private final class Capture {
             }
         }
         if host == .openCode { OpenCode.normalize(&node) }
+        if host == .devin {
+            Devin.groupCodeLines(in: &node) { sources[$0]?.bounds(NSRange(location: 0, length: 1)) }
+        }
         if nativeScroll {
             // Never infer alternating roles from arbitrary native scroll views.
             guard !Transcript(node).passages.isEmpty else { return nil }

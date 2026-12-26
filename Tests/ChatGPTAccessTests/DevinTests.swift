@@ -127,21 +127,39 @@ private func panes(_ nodes: [Node]) -> [WebChatPane] {
     #expect(answer.codeRanges.isEmpty)
 }
 
-@Test(arguments: [true, false]) func devinIncludesPromptTableBetweenBubbleSegments(flattened: Bool) throws {
+@Test(arguments: ["User message", "Devin message"], ["prose", "wide", "direct"])
+func devinIncludesTableBetweenBubbleSegments(label: String, layout: String) throws {
     let table = Node(id: "table", role: "AXTable", children: [
         Node(id: "r", role: "AXRow", children: [
             Node(id: "c", role: "AXCell", children: [text("cell", "Result")])
         ])
     ])
     let prose = group("table-prose", ["prose-main", "prose-ds"], [table])
-    var row = message("u", "User message", [text("before", "Compare")])
-    let after = message("after", "User message", [text("end", "Please.")])
-    let split = group("split", ["flex", "min-w-0", "flex-col", "gap-1"], [
-        row.children[1], group("wide", ["min-w-0"], [flattened ? table : prose]), after.children[1]
-    ])
-    row.children = [group("preview", ["min-w-0"], [prose]), split]
+    var row = message("u", label, [text("before", "Compare")])
+    let after = message("after", label, [text("end", "Please.")])
+    let wide = group("wide", ["min-w-0"], [layout == "prose" ? prose : table])
+    let pieces = [row.children[1], layout == "direct" ? table : wide, after.children[1]]
+    let split = group("split", ["flex", "min-w-0", "flex-col", "gap-1"], pieces)
+    let content = layout == "direct" ? pieces : [split]
+    if label == "User message" {
+        row.children = [group("preview", ["min-w-0"], [prose])] + content
+    } else {
+        row.children[1].children[0].children = content
+    }
     let pane = try #require(panes([session("main", [row])]).first)
     let prompt = try #require(Devin.transcript(pane.turns, streaming: false).passages.first?.message)
     #expect(prompt.text == "Compare\nResult\nPlease.")
     #expect(prompt.tables.count == 1)
+}
+
+@Test func devinReassemblesFlattenedCodeByLine() throws {
+    var fence = Node(id: "block", role: "AXGroup", subrole: "AXCodeStyleGroup", classes: ["block"],
+                     children: [text("one", "a = "), text("two", "3"), text("three", "print(a)")])
+    Devin.groupCodeLines(in: &fence) { CGRect(x: 0, y: $0 == "three" ? 24 : 6, width: 7, height: 14) }
+    let row = message("a", "Devin message", [fence])
+    let pane = try #require(panes([session("main", [row])]).first)
+    let reply = try #require(Devin.transcript(pane.turns, streaming: false).passages.first)
+    #expect(reply.message.text == "a = 3\nprint(a)")
+    #expect(reply.message.codeRanges == [NSRange(location: 0, length: 14)])
+    #expect(reply.runs.map(\.range.location) == [0, 4, 6])
 }

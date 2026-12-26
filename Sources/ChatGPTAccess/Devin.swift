@@ -118,8 +118,7 @@ enum Devin {
             guard let role = speaker(node.text) else { return }
             var turn = Transcript.Blocks(id: node.id, role: role)
             for child in node.children {
-                let split = role == .user && child.classes.isSuperset(of: ["flex", "min-w-0", "flex-col", "gap-1"])
-                collectBody(child, turn: &turn, clips: &pane.clips, split: split)
+                collectBody(child, turn: &turn, clips: &pane.clips, rowChild: true)
             }
             pane.turns.append(turn)
             return
@@ -128,36 +127,43 @@ enum Devin {
     }
 
     private static func collectBody(_ node: Node, turn: inout Transcript.Blocks, clips: inout [String: String],
-                                    inMessage: Bool = false, clip: String? = nil, split: Bool = false) {
+                                    inMessage: Bool = false, clip: String? = nil,
+                                    rowChild: Bool = false, split: Bool = false) {
         guard !excluded(node), !isEditor(node), !isRow(node), !node.isLink, node.role != "AXWebArea",
               !isComposer(node), !isViewport(node), !node.classes.contains("sticky") else { return }
-        if isProse(node) {
-            if inMessage {
+        // A wide table can be a direct child of the row or nested between
+        // segments of one message. Chromium may omit all its layout wrappers.
+        if node.role == "AXTable" {
+            if rowChild || inMessage || split {
                 turn.content.append(node)
                 clips[node.id] = clip
             }
+            return
+        }
+        if isProse(node) {
+            guard inMessage else { return }
+            turn.content.append(node)
+            clips[node.id] = clip
             return
         }
         let body = node.classes.isSuperset(of: [
             "relative", "min-w-0", "flex-1", "[overflow-wrap:anywhere]", "chat-default-tall-lines:leading-[22px]"
         ])
         let fold = node.classes.contains("group/collapsible")
+        let split = split || (rowChild || inMessage)
+            && node.classes.isSuperset(of: ["flex", "min-w-0", "flex-col", "gap-1"])
         let clipping = fold ? node.id : clip
         let start = turn.content.count
         for child in node.children {
-            // Prompt tables can break out of a bubble into a full-width sibling.
             let table = split && child.classes == ["min-w-0"]
-            if table, child.children.contains(where: { $0.role == "AXTable" }) {
-                turn.content.append(child)
-                continue
-            }
             let wrapper = child.classes.contains("transcript-actions-anchor")
                 || child.classes.isSuperset(of: ["contents", "select-auto"])
             collectBody(child, turn: &turn, clips: &clips, inMessage: inMessage || body || table,
                         clip: clipping, split: split && wrapper)
         }
         // Chromium can flatten the prose div into the body or folding container.
-        if turn.content.count == start, body || inMessage && fold {
+        if body || inMessage && fold, turn.content[start...].allSatisfy({ $0.role == "AXTable" }) {
+            turn.content.removeSubrange(start...)
             turn.content.append(node)
             clips[node.id] = clipping
         }
@@ -166,6 +172,25 @@ enum Devin {
     static func isFence(_ node: Node) -> Bool {
         node.subrole == "AXPreformattedStyleGroup"
             || node.subrole == "AXCodeStyleGroup" && node.classes.contains("block")
+    }
+
+    /// Electron can expose all syntax tokens as siblings with no line
+    /// separators. Use unclipped glyph bounds so scrolling preserves offsets.
+    static func groupCodeLines(in node: inout Node, bounds: (String) -> CGRect?) {
+        guard isFence(node), node.children.count > 1,
+              node.children.allSatisfy({ $0.role == "AXStaticText" && !$0.text.contains("\n") }) else { return }
+        var lines = [Node]()
+        var baseline: CGRect?
+        for token in node.children {
+            guard let box = bounds(token.id), !box.isEmpty else { return }
+            let sameLine = baseline.map { ($0.minY..<$0.maxY).contains(box.midY) } ?? false
+            if !sameLine {
+                lines.append(Node(id: token.id, role: "AXGroup", classes: ["cm-line"]))
+                baseline = box
+            }
+            lines[lines.count - 1].children.append(token)
+        }
+        if lines.count > 1 { node.children = lines }
     }
 
     private static func markCode(_ node: Node) -> Node {
@@ -181,6 +206,7 @@ enum Devin {
     // Keep consecutive inline runs together when Chromium omits the paragraph.
     // A bare AXCodeStyleGroup at the top level would otherwise start a fence.
     private static func paragraphs(_ body: Node) -> [Node] {
+        if body.role == "AXTable" { return [body] }
         var blocks = [Node]()
         var inline = [Node]()
         func flush() {
