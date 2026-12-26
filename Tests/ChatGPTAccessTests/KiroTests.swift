@@ -148,3 +148,37 @@ private func panes(_ sessions: [Node], signedOut: Bool = false) -> [WebChatPane]
     #expect(passages.map(\.message.text) == ["Explain.", "Two.\nprint(2)", "More?", "Three."])
     #expect(passages.first { $0.message.id == "speaker" }?.message.codeRanges == [NSRange(location: 5, length: 8)])
 }
+
+@Test(arguments: [true, false]) func kiroRecognizesZoomedChatWithOrWithoutCheckpoints(checkpoint: Bool) throws {
+    let area = CGRect(x: 819, y: 213, width: 649, height: 526)
+    var chat = session("main", [])
+    var rows = [
+        group("q", [], [text("u", "Question")]),
+        group("speaker", ["agent-message-role"], [text("title", "Kiro")]),
+        group("a", [], [text("answer", "Reply")])
+    ]
+    if checkpoint { rows.insert(group("bar", ["kiro-checkpoint-bar"], []), at: 0) }
+    chat.children[0].children = rows
+    let frames = ["main-timeline": area, "bar": CGRect(x: 831, y: 224, width: 614, height: 29),
+                  "q": CGRect(x: 904, y: 273, width: 530, height: 141),
+                  "speaker": CGRect(x: 891, y: 443, width: 39, height: 28),
+                  "a": CGRect(x: 831, y: 535, width: 614, height: 36)]
+    let pane = try #require(Kiro.panes(in: webview(chat), frame: { frames[$0] }).first)
+    #expect(pane.turns.map(\.role) == [.user, .assistant])
+}
+
+@Test func kiroReadsStandaloneQuotationWithParagraphAndStyleBoundaries() throws {
+    let quote = group("quote", ["my-4", "border-l-4", "pl-4", "italic"], [
+        group("p", [], [text("one", "First paragraph.")]),
+        group("next", [], [text("two", "Second "), text("bold", "paragraph.")])
+    ])
+    var chat = session("main", [])
+    chat.children[0].children = [group("speaker", ["agent-message-role"], []), quote]
+    let pane = try #require(Kiro.panes(in: webview(chat)) { id in
+        if id == "main-timeline" { return CGRect(x: 216, y: 65, width: 527, height: 774) }
+        if id == "speaker" { return CGRect(x: 266, y: 147, width: 26, height: 20) }
+        return CGRect(x: 224, y: 183, width: 511, height: 39)
+    }.first)
+    let result = Kiro.transcript(pane.turns, streaming: false)
+    #expect(result.passages.map(\.message.text) == ["First paragraph.\nSecond paragraph."])
+}

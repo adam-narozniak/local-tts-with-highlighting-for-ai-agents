@@ -56,6 +56,39 @@ enum Kiro: WebChatParser {
         return result
     }
 
+    /// The checkpoint extends to both padded edges. In sessions without
+    /// checkpoints, the speaker starts 50 CSS pixels into an 8px-padded
+    /// timeline. Both distances scale with the editor's zoom.
+    private struct Column {
+        let area: CGRect
+        let inset: CGFloat
+        let edge: CGFloat?
+
+        init?(_ list: Node, viewport: CGRect?, frame: (String) -> CGRect?) {
+            guard let viewport else { return nil }
+            area = viewport
+            if let bar = list.children.first(where: { $0.classes.contains("kiro-checkpoint-bar") }),
+               let box = frame(bar.id), box.width > viewport.width / 2 {
+                inset = box.minX - viewport.minX
+                edge = box.maxX - inset
+            } else {
+                let role = list.children.first(where: label).flatMap { frame($0.id) }
+                inset = role.map { ($0.minX - viewport.minX) * 8 / 50 } ?? 8
+                edge = nil
+            }
+        }
+
+        func role(of box: CGRect) -> ChatRole? {
+            guard box.width > 1, inset > 0 else { return nil }
+            if abs(box.minX - area.minX - inset) <= 2 { return .assistant }
+            // Native scrollbars can reduce the usable width by a further
+            // 11–15 points without changing the enclosing AX viewport.
+            let right = area.maxX - 2 * inset
+            let aligned = edge.map { abs(box.maxX - $0) <= 2 } ?? ((right - 17)...(right + 2)).contains(box.maxX)
+            return aligned && box.minX > area.minX + 2 * inset ? .user : nil
+        }
+    }
+
     private static func pane(in root: Node, timeline: Node, frame: (String) -> CGRect?) -> WebChatPane {
         let list = timeline.children.first { $0.classes.contains("session-view-content") } ?? timeline
         var pane = WebChatPane(viewport: timeline.id, container: root.id, column: timeline.id)
@@ -70,7 +103,7 @@ enum Kiro: WebChatParser {
         // Chromium often flattens every message div. The checkpoint, speaker
         // and Copy controls survive. Only direct Markdown blocks on the
         // appropriate side of the list belong to a flattened message.
-        let area = frame(timeline.id)
+        let column = Column(list, viewport: frame(timeline.id), frame: frame)
         var speaker: String?
         var checkpoint: String?
         var current: Transcript.Blocks?
@@ -104,18 +137,11 @@ enum Kiro: WebChatParser {
                 if let meta = child.children.first(where: { $0.classes.contains("agent-message-meta") }),
                    let title = meta.children.first(where: label) { pane.speakerLabels[child.id] = title.id }
                 for body in child.children where agent(body) { append(body, role: .assistant, id: child.id) }
-            } else if let area, isBlock(child), let box = frame(child.id), box.width > 1 {
-                // User text ends inside the right-aligned bubble. Use the
-                // pane's x coordinates even when AX clips the row vertically.
-                // A non-overlay scrollbar can also occupy the right edge.
-                // The checkpoint spans the usable width, excluding padding.
-                let right = checkpoint.flatMap(frame).map { $0.maxX - 8 }
-                let aligned = right.map { abs(box.maxX - $0) <= 2 }
-                    ?? (14...32).contains(area.maxX - box.maxX)
-                if aligned, box.minX > area.minX + 20 {
+            } else if isBlock(child), let box = frame(child.id), let role = column?.role(of: box) {
+                if role == .user {
                     speaker = nil
                     append(child, role: .user, id: checkpoint ?? child.id)
-                } else if let speaker, abs(box.minX - area.minX - 8) <= 2 {
+                } else if let speaker {
                     append(child, role: .assistant, id: speaker)
                 }
             }
@@ -125,8 +151,14 @@ enum Kiro: WebChatParser {
     }
 
     private static func isBlock(_ node: Node) -> Bool {
-        if node.role == "AXGroup" { return node.classes.isEmpty && node.subrole.isEmpty || isFence(node) }
+        if node.role == "AXGroup" {
+            return node.classes.isEmpty && node.subrole.isEmpty || isFence(node) || quote(node)
+        }
         return ["AXHeading", "AXList", "AXTable"].contains(node.role)
+    }
+
+    private static func quote(_ node: Node) -> Bool {
+        node.subrole == "AXBlockQuote" || node.classes.isSuperset(of: ["border-l-4", "pl-4", "italic"])
     }
 
     static func isFence(_ node: Node) -> Bool {
@@ -153,11 +185,13 @@ enum Kiro: WebChatParser {
     }
 
     static func transcript(_ turns: [Transcript.Blocks], streaming: Bool, pane: ChatPane = .main) -> Transcript {
+        func blocks(_ node: Node) -> [Node] {
+            guard user(node) || agent(node) || quote(node) else { return [node] }
+            return WebChatPane.paragraphs(node).flatMap(blocks)
+        }
         let messages = turns.map { turn in
             var result = turn
-            result.content = turn.content.map(normalize).flatMap {
-                user($0) || agent($0) ? WebChatPane.paragraphs($0) : [$0]
-            }
+            result.content = turn.content.map(normalize).flatMap(blocks)
             return result
         }
         return Transcript(turns: messages, streaming: streaming, pane: pane, excluding: excluded)
