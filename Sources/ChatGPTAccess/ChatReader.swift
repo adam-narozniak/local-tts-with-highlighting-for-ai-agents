@@ -132,7 +132,8 @@ private final class PaneReader {
         } else {
             lastSelection = nil
         }
-        return ChatSnapshot(messages: messages, selection: selection?.message, isStreaming: transcript.isStreaming)
+        return ChatSnapshot(messages: messages, selection: selection?.message, isStreaming: transcript.isStreaming,
+                            sessionID: next.sessionID)
     }
 
     // At most one map per message and scan. Scrolling and cursor samples
@@ -681,6 +682,7 @@ private final class Capture {
     private(set) var orderedPassages: [Passage] = []
     private(set) var stickyMessageIDs: Set<String> = []
     private var region: AXUIElement?
+    private(set) var sessionID: String?
     private var selectionRoot: AXUIElement?
     private var container: AXUIElement?
     private var neighbors: [AXUIElement] = []
@@ -998,16 +1000,20 @@ private extension Capture {
     /// Fetch only structural keys outside a timeline. Within it, descend
     /// into the exact prompt or Markdown body for each supported row.
     func openCodePanes() throws -> [ChatPane: Scan] {
+        struct Viewport {
+            let element: AXUIElement
+            let sessionID: String
+        }
         struct Session {
             let container: AXUIElement
             var header: AXUIElement?
             var composer: AXUIElement?
             var jumpControl: AXUIElement?
-            var region: AXUIElement?
+            var region: Viewport?
             var document: AXUIElement?
         }
         var sessions = [Session]()
-        func locate(_ element: AXUIElement, depth: Int, session: Int?, scroll: AXUIElement?) throws {
+        func locate(_ element: AXUIElement, depth: Int, session: Int?, scroll: Viewport?) throws {
             guard let (node, children) = try metadata(element, depth: depth),
                   node.role == "AXWindow" || node.role == "AXGroup" || node.role == "AXScrollArea",
                   !node.excluded || node.subrole == "AXTabPanel" && node.identifier == "panel-body" else { return }
@@ -1030,7 +1036,10 @@ private extension Capture {
                     sessions[owner].composer = element
                     return
                 }
-                if node.subrole == "AXLandmarkRegion", node.identifier.hasPrefix("scroll-") { viewport = element }
+                if node.subrole == "AXLandmarkRegion", node.identifier.hasPrefix("scroll-"),
+                   node.identifier != "scroll-" {
+                    viewport = Viewport(element: element, sessionID: "\(pid):\(node.identifier)")
+                }
                 if node.subrole == "AXDocument" {
                     if node.identifier == "timeline", let viewport {
                         sessions[owner].region = viewport
@@ -1046,10 +1055,11 @@ private extension Capture {
         var panes = [ChatPane: Scan]()
         for session in sessions {
             guard let region = session.region, let document = session.document,
-                  let area = region.frame, area.width > 1, area.height > 1, frame.intersects(area),
+                  let area = region.element.frame, area.width > 1, area.height > 1, frame.intersects(area),
                   let (info, rows) = try metadata(document, depth: 0) else { continue }
             let id: ChatPane = panes.isEmpty ? .main : .side(info.id)
-            let pane = Capture(windowOf: self, region: region, pane: id)
+            let pane = Capture(windowOf: self, region: region.element, pane: id)
+            pane.sessionID = region.sessionID
             pane.container = session.container
             pane.header = session.header
             pane.footer = session.composer
@@ -1071,7 +1081,8 @@ private extension Capture {
                 return node
             }
             timeline.children = try rows.compactMap { try outline($0, depth: 1, row: nil) }
-            let transcript = Transcript(turns: OpenCode.turns(in: timeline), streaming: streaming, pane: id)
+            let transcript = Transcript(turns: OpenCode.turns(in: timeline, sessionID: region.sessionID),
+                                        streaming: streaming, pane: id)
             pane.orderedPassages = transcript.passages
             panes[id] = Scan(capture: pane, transcript: transcript)
         }

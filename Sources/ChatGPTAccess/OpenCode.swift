@@ -68,12 +68,12 @@ enum OpenCode {
 
     /// Tool steps can separate the text parts of one assistant message.
     /// Keep a stable identity when the first part scrolls out of the tree.
-    static func turns(in document: Node) -> [Transcript.Blocks] {
+    static func turns(in document: Node, sessionID: String) -> [Transcript.Blocks] {
         guard document.subrole == "AXDocument", document.identifier == "timeline" else { return [] }
         var turns = [Transcript.Blocks]()
         for child in document.children {
             guard let row = Row(child) else { continue }
-            let id = "\(document.id):\(row.role):\(row.message)"
+            let id = "\(sessionID):\(row.role):\(row.message)"
             if turns.last?.id != id { turns.append(.init(id: id, role: row.role)) }
             guard let body = row.findBody(in: child) else { continue }
             turns[turns.count - 1].content.append(body)

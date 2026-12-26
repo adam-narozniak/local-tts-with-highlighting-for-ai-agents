@@ -17,7 +17,7 @@ private func paragraph(_ id: String, _ text: String) -> Node {
 
 private func timeline(_ rows: [Node], busy: Bool = false) -> Transcript {
     let document = Node(id: "doc", role: "AXGroup", subrole: "AXDocument", children: rows, identifier: "timeline")
-    return Transcript(turns: OpenCode.turns(in: document), streaming: busy)
+    return Transcript(turns: OpenCode.turns(in: document, sessionID: "123:scroll-active"), streaming: busy)
 }
 
 @Test func openCodeRequiresARecognizedTimelineAndPairedBodies() {
@@ -30,7 +30,7 @@ private func timeline(_ rows: [Node], busy: Bool = false) -> Transcript {
     let noise = paragraph("other", "Omit")
     let wrong = view("t-msg_b-1", [view("t-msg_other-1-markdown", [noise])])
     let rows = [user, view("composer", [noise]), view("th-msg_a", [noise]), view("c-msg_a-1", [noise]), wrong]
-    #expect(OpenCode.turns(in: view("timeline", rows)).isEmpty)
+    #expect(OpenCode.turns(in: view("timeline", rows), sessionID: "123:scroll-active").isEmpty)
     let transcript = timeline(rows, busy: true)
     #expect(transcript.passages.map(\.message.text) == ["Try it"])
     #expect(transcript.passages.first?.message.role == .user)

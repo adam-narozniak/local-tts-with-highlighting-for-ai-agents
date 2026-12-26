@@ -106,6 +106,7 @@ final class AppModel {
     /// Refresh the complete window in one pass. Each button keeps its
     /// original pane even if the keyboard focus stays in the other chat.
     func apply(_ window: ChatWindowSnapshot) {
+        let previousSession = readingPane?.snapshot.sessionID
         for (id, pane) in panes where window.panes[id] == nil {
             pane.close()
             panes.removeValue(forKey: id)
@@ -125,7 +126,10 @@ final class AppModel {
             }
         }
         guard let pane = readingPane else { return }
-        let sameConversation = pane.snapshot.messages.contains { sourceIDs.contains($0.id) }
+        // Virtual timelines can replace every mounted row on a single scroll.
+        // Fall back to overlap only when neither capture has a session key.
+        let sameConversation = previousSession == pane.snapshot.sessionID
+            && (previousSession != nil || pane.snapshot.messages.contains { sourceIDs.contains($0.id) })
         guard panes[pane.id] === pane, sameConversation else { stop(); return }
         plan?.refresh(in: pane.snapshot, player: player)
     }

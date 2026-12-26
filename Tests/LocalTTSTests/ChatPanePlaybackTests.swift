@@ -58,3 +58,29 @@ import Testing
     #expect(model.player.reading.text == main.text && model.player.state == .paused)
     #expect(model.notice != nil)
 }
+
+@Test @MainActor func openCodeSessionOutlivesItsMountedRowsButNotASessionSwitch() throws {
+    let (model, cleanup) = try silentPlaybackModel()
+    defer { cleanup() }
+    func window(_ session: String?, _ id: String) -> ChatWindowSnapshot {
+        let reply = ChatMessage(id: id, role: .assistant, text: "A sample sentence.")
+        let snapshot = ChatSnapshot(messages: [reply], selection: nil, isStreaming: false, sessionID: session)
+        return ChatWindowSnapshot(panes: [.main: snapshot], focused: .main)
+    }
+    let initial = window("123:scroll-one", "first")
+    model.play(.latest, from: initial)
+    model.player.toggle()
+    model.apply(window("123:scroll-one", "last"))
+    #expect(model.player.state == .paused)
+    let word = try #require(model.player.reading.words.first)
+    #expect(model.player.reading.source(for: word)?.id == "first")
+    model.apply(initial)
+    #expect(model.player.state == .paused)
+    model.apply(window("123:scroll-two", "first"))
+    #expect(model.player.state == .idle)
+
+    model.play(.latest, from: window(nil, "first"))
+    model.player.toggle()
+    model.apply(window(nil, "last"))
+    #expect(model.player.state == .idle)
+}

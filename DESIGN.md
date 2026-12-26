@@ -91,7 +91,10 @@
    duplicate heading. A `t-<id>-<ordinal>` row supplies its matching
    `-markdown` body. This keeps tools, thinking, drafts and sidebar text
    outside the transcript. The reader queries `AXBoundsForRange` on the
-   text leaves that expose word positions.
+   text leaves that expose word positions. The session key is scoped to
+   the process, so unloading every original row during a scroll keeps
+   speech running. A different session ends playback. Hosts without a
+   stable session key still require overlapping message IDs.
 
    In Hermes Agent, discovery walks metadata inside the root web area to
    locate each visible chat surface (`bg-(--ui-chat-surface-background)` with

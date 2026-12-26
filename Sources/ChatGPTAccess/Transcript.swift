@@ -283,7 +283,12 @@ public struct ChatSnapshot: Sendable {
     public let selection: ChatMessage?
     public let isStreaming: Bool
 
-    public init(messages: [ChatMessage], selection: ChatMessage?, isStreaming: Bool) {
+    /// Only hosts with a stable, process-scoped conversation key supply this.
+    /// Other snapshots establish continuity through their shared message IDs.
+    package let sessionID: String?
+
+    public init(messages: [ChatMessage], selection: ChatMessage?, isStreaming: Bool, sessionID: String? = nil) {
+        self.sessionID = sessionID
         self.messages = messages
         self.selection = selection
         self.isStreaming = isStreaming
