@@ -3,7 +3,10 @@ import Foundation
 /// A message's first text run fixes its vertical position. Both speakers share
 /// the left edge of the transcript, even if a single right-aligned user bubble
 /// or an indented list is all that currently fits in the viewport.
-struct MessageAnchors {
+package struct MessageAnchors {
+    /// Maximum distance from the shared column to the left of the Play panel.
+    package static let buttonOffset: CGFloat = 40
+
     let viewport: CGRect
     let column: CGRect?
 

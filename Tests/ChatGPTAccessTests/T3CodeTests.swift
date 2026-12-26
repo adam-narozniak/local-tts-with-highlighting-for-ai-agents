@@ -99,3 +99,21 @@ private func panes(_ nodes: [Node]) -> [WebChatPane] {
     #expect(found.flatMap(\.turns).isEmpty)
     #expect(!found.contains { $0.viewport == "external-timeline" })
 }
+
+@Test func t3CodeClipsCodeUnderThePinnedHeader() {
+    let header = CGRect(x: 44, y: 80, width: 360, height: 32)
+    let line = CGRect(x: 56, y: 90, width: 70, height: 18)
+    #expect(T3Code.clip(line, below: header) == nil)
+    #expect(T3Code.clip(line.offsetBy(dx: 0, dy: 12), below: header) == CGRect(x: 56, y: 112, width: 70, height: 8))
+    #expect(T3Code.clip(line, below: header.offsetBy(dx: 0, dy: -45)) == line)
+}
+
+@Test func t3CodeEditingQueuedPromptKeepsStreamingLocal() throws {
+    let body = reply("a", [text("part", "Pending")])
+    for button in ["Queue message", "Update queued message", "Updating queued message", "Steer message"] {
+        let active = try #require(panes([session("main", [body], button: button)]).first)
+        #expect(T3Code.transcript(active.turns, streaming: active.streaming).isStreaming)
+    }
+    let idle = try #require(panes([session("main", [body])]).first)
+    #expect(!T3Code.transcript(idle.turns, streaming: idle.streaming).isStreaming)
+}

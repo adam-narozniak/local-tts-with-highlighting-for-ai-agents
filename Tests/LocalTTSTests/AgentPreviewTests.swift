@@ -185,3 +185,18 @@ import Testing
     #expect(viewport.contains(button))
     #expect(button.maxX < line.minX)
 }
+
+@Test @MainActor func t3CodePreservesMinimapHitTargets() throws {
+    let viewport = CGRect(x: 463, y: 89, width: 843, height: 728)
+    let reply = CGRect(x: 517, y: 403, width: 736, height: 74)
+    let rail = CGRect(x: 495, y: 279, width: 21, height: 296)
+    let navigation = CGRect(x: 489, y: 253, width: 20, height: 20)
+    let column = T3Code.contentColumn(in: reply, avoiding: [rail, navigation])
+    let anchors = MessageAnchors(viewport: viewport, column: column)
+    for y: CGFloat in [253, 409] {
+        let anchor = try #require(anchors.anchor(for: CGRect(x: 521, y: y, width: 192, height: 18)))
+        let button = try #require(MessageButton.frame(for: anchor, in: viewport, allowNarrow: true))
+        #expect(!button.intersects(rail) && !button.intersects(navigation))
+        #expect(viewport.contains(button))
+    }
+}

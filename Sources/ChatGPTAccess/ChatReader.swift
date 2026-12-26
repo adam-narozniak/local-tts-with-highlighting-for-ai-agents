@@ -532,7 +532,12 @@ private final class Sample {
         return RenderedText(in: current, range: local, viewport: visible, bounds: source.bounds)
     }
 
+    private lazy var codeHeaders = capture.codeHeaders.compactMap(\.frame).filter {
+        $0.height > 4 && viewport.intersects($0)
+    }
+
     func isOccludedBySticky(_ point: CGPoint, for messageID: String) -> Bool {
+        if codeHeaders.contains(where: { $0.contains(point) }) { return true }
         let baseID = messageID.components(separatedBy: ":selection:").first ?? messageID
         guard !capture.stickyMessageIDs.isEmpty, !capture.stickyMessageIDs.contains(baseID),
               let sticky = stickyOccluder(for: baseID) else { return false }
@@ -543,6 +548,10 @@ private final class Sample {
     /// assistant lines scrolling underneath. Only the immediately preceding
     /// sticky prompt in transcript order can cover a given assistant message.
     func clipOutsideSticky(_ rects: [CGRect], for messageID: String) -> [CGRect] {
+        var rects = rects
+        for header in codeHeaders where !rects.isEmpty {
+            rects = rects.compactMap { T3Code.clip($0, below: header) }
+        }
         if !rects.isEmpty, let jump = capture.jumpControl?.frame {
             return rects.flatMap { OpenCode.visibleParts(of: $0, beside: jump) }
         }
@@ -700,7 +709,7 @@ private final class Capture {
         guard let frame = column?.frame else { return nil }
         switch host {
         case .devin: return Devin.contentColumn(in: frame)
-        case .t3Code: return frame.insetBy(dx: 4, dy: 0)
+        case .t3Code: return T3Code.contentColumn(in: frame, avoiding: gutterControls.compactMap(\.frame))
         default: return frame
         }
     }
@@ -708,6 +717,8 @@ private final class Capture {
     private var topInset: CGFloat = 0
     private var header: AXUIElement?
     private var footer: AXUIElement?
+    private var gutterControls = [AXUIElement]()
+    private(set) var codeHeaders = [AXUIElement]()
     private(set) var jumpControl: AXUIElement?
     private var remainingNodes = 12_000
     private let pid: pid_t
@@ -930,6 +941,10 @@ private final class Capture {
                   role != "AXWebArea" else { return nil }
         }
         if host == .t3Code {
+            if T3Code.isStickyHeader(node) {
+                codeHeaders.append(element)
+                return nil
+            }
             guard !T3Code.excluded(node), !T3Code.isSpeaker(node), !T3Code.isComposer(node),
                   role != "AXWebArea" else { return nil }
             if node.classes == ["outline-none"] { node.classes.removeAll() }
@@ -1085,6 +1100,7 @@ private extension Capture {
             let id: ChatPane = host == .devin && panes.isEmpty ? .main : .side(candidate.viewport)
             let pane = Capture(windowOf: self, region: region, pane: id)
             pane.container = elements[candidate.container]
+            pane.gutterControls = candidate.gutterControls.compactMap { elements[$0] }
             // The overlay spans the pane. Only its centered button covers text.
             if let overlay = candidate.jumpOverlay.flatMap({ elements[$0] }) {
                 pane.jumpControl = (overlay.value("AXChildren") as? [AXUIElement])?.first {

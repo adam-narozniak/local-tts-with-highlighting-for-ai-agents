@@ -216,7 +216,7 @@ final class MessageButton: NSButton {
         // Keep a tall click target in the gutter as the circle shrinks.
         guard width >= (allowNarrow ? 14 : 26) else { return nil }
         let height: CGFloat = width < 26 ? 30 : width
-        let x = max(left, anchor.minX - 40)
+        let x = max(left, anchor.minX - MessageAnchors.buttonOffset)
         // Round ties in the same direction above and below the main
         // display. Chromium can report the same line as 17 or 18 pt high.
         let box = CGRect(x: x, y: floor(anchor.midY - height / 2 + 0.5), width: width, height: height)

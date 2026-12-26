@@ -4,7 +4,11 @@ import Foundation
 /// lane entirely. Match the bubble or speaker heading inside a timeline,
 /// never a Markdown preview, tool, or sidebar elsewhere in the web area.
 enum T3Code: WebChatParser {
-    static let activeActions: Set<String> = ["Stop generation", "Stopping", "Queue message", "Steer message"]
+    // While editing a queued follow-up, Update replaces both Stop and Queue.
+    static let activeActions: Set<String> = [
+        "Stop generation", "Stopping", "Queue message", "Steer message",
+        "Update queued message", "Updating queued message"
+    ]
 
     static func identify(_ node: Node, labels: () -> [String]) -> WebChatElement {
         if node.isEditor { return .editor }
@@ -90,6 +94,10 @@ enum T3Code: WebChatParser {
     private static func collect(_ node: Node, into pane: inout WebChatPane) {
         guard !excluded(node), !node.isLink, !isTimeline(node), !isComposer(node),
               node.role != "AXWebArea", node.subrole != "AXLandmarkRegion" else { return }
+        if node.classes.isSuperset(of: ["absolute", "bottom-0", "w-18", "pointer-events-none"]) {
+            collectGutterControls(node, into: &pane)
+            return
+        }
         if isBubble(node) {
             var turn = Transcript.Blocks(id: node.id, role: .user)
             for child in node.children { prompt(child, into: &turn) }
@@ -110,6 +118,36 @@ enum T3Code: WebChatParser {
         }
         if node.classes.contains("chat-content-lane") { pane.column = node.id }
         for child in node.children { collect(child, into: &pane) }
+    }
+
+    // Reserve the minimap hit strip and its navigation controls. The visible
+    // marks outside the scroller ignore clicks and need no extra margin.
+    private static func collectGutterControls(_ node: Node, into pane: inout WebChatPane) {
+        if node.classes.contains("pointer-events-auto") { pane.gutterControls.append(node.id) }
+        for child in node.children { collectGutterControls(child, into: &pane) }
+    }
+
+    static func contentColumn(in frame: CGRect, avoiding controls: [CGRect]) -> CGRect {
+        let column = frame.insetBy(dx: 4, dy: 0)
+        let left = column.minX - MessageAnchors.buttonOffset
+        let reserved = controls.filter { !$0.isEmpty && $0.minX < column.minX }
+        guard reserved.contains(where: { $0.maxX > left }),
+              let edge = reserved.map(\.minX).min() else { return column }
+        return column.offsetBy(dx: edge - column.minX, dy: 0)
+    }
+
+    static func isStickyHeader(_ node: Node) -> Bool {
+        node.classes.isSuperset(of: ["chat-markdown-codeblock-header", "sticky"])
+    }
+
+    /// The pinned language header spans the code area. A partially covered
+    /// line can still contribute its visible lower portion.
+    static func clip(_ rect: CGRect, below header: CGRect) -> CGRect? {
+        guard rect.intersects(header) else { return rect }
+        let visible = rect.minY < header.minY
+            ? rect.divided(atDistance: header.minY - rect.minY, from: .minYEdge).slice
+            : rect.divided(atDistance: header.maxY - rect.minY, from: .minYEdge).remainder
+        return WordGeometry.visiblePart(of: rect, in: visible)
     }
 
     private static func prompt(_ node: Node, into turn: inout Transcript.Blocks) {

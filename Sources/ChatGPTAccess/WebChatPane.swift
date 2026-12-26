@@ -22,6 +22,7 @@ struct WebChatPane {
     var column: String?
     var header: String?
     var jumpOverlay: String?
+    var gutterControls = [String]()
     var topInset: CGFloat = 0
     var footer: String?
     var editors = [String]()
