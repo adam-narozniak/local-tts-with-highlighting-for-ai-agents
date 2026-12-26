@@ -851,11 +851,17 @@ private final class Capture {
 
     private func read(_ element: AXUIElement, depth: Int, inThread: Bool, inFooter: Bool,
                       clamped: Bool = false) throws -> Node? {
-        guard let (info, children) = try metadata(element, depth: depth) else { return nil }
+        guard let (info, descendants) = try metadata(element, depth: depth) else { return nil }
         var node = info
+        var children = descendants
         let role = node.role
         if host == .claude {
             if Claude.excluded(node) || node.classes.contains("sr-only") { return nil }
+            // Executable fences keep the source and terminal in separate
+            // subtrees. Never query sibling values when source is marked.
+            if node.classes.contains("epitaxy-codeblock"), let source = children.first(where: {
+                ($0.value("AXDOMClassList") as? [String])?.contains("epitaxy-codeblock-source") == true
+            }) { children = [source] }
         }
         if host == .antigravity && Antigravity.excluded(node) { return nil }
         if host.isHermes && Hermes.excluded(node) { return nil }

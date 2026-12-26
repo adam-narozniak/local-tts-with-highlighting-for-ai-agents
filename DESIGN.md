@@ -73,8 +73,10 @@
    Each pane owns its editor handles, Stop state and header. The Chat
    header overlays the feed, so it clips both hit testing and highlighting.
    Code uses a virtual scroller and can expose a prompt as an
-   `epitaxy-user-turn` or separate pre-wrapped paragraphs. Code blocks use
-   the same UTF-16 mapping as the other hosts. Tool and approval cards,
+   `epitaxy-user-turn` or separate paragraphs and lists. A Code reply
+   can span several virtual rows. Only its first row has the article ID,
+   even when that row contains a tool call. Fences use the same UTF-16
+   mapping as the other hosts. Terminal output, tool and approval cards,
    composer drafts and MathML are excluded. Test the sanitized layouts
    with `swift test --filter claude`. The Code layout is based on the
    installed renderer and fixtures. Only Chat was verified in a live session.

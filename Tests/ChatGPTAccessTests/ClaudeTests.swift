@@ -156,3 +156,59 @@ private func answer(_ text: String) -> Node {
     #expect(result.passages.map(\.message.text) == ["First", "Answer.", "Second", "Third"])
     #expect(!result.isStreaming)
 }
+
+@Test func claudeCodeKeepsVirtualRowsOfOneReplyTogether() throws {
+    let tools = group("tools", ["epitaxy-tool-card-in-flow"], [leaf("terminal", "Ignored")])
+    func messageRow(_ id: String, _ body: String) -> Node {
+        group(id, ["group/message-row"], [group(id + "-body", ["prose"], [leaf(id + "-word", body)])])
+    }
+    let thread = code([
+        article("a", [label("opening", "Claude responded"), tools]),
+        messageRow("middle", "First."),
+        group("split", ["flow-root"], [tools, messageRow("end", "Finished.")]),
+        article("u", [group("prompt", ["epitaxy-user-turn"], [leaf("question", "Again?")])]),
+        article("b", [tools]),
+        messageRow("last", "Done.")
+    ])
+    let turns = Claude.turns(in: thread)
+    let reply = Claude.transcript(turns, streaming: true)
+    #expect(reply.passages.map(\.message.id) == ["a", "u", "b"])
+    #expect(reply.passages.map(\.message.text) == ["First.\nFinished.", "Again?", "Done."])
+    #expect(reply.isStreaming)
+    #expect(Claude.turns(in: feed(thread.children)).isEmpty)
+}
+
+@Test func claudeCodeKeepsFlattenedUserListsAndTheirMarkers() throws {
+    let list = Node(id: "list", role: "AXList", classes: ["epitaxy-user-list", "text-prose", "whitespace-pre-wrap"],
+                    children: [group("item", [], [Node(id: "marker", role: "AXListMarker", text: "1. "),
+                                                  leaf("text", "Check spelling.")])])
+    let intro = group("intro", ["text-prose", "whitespace-pre-wrap"], [leaf("lead", "Please:")])
+    let rows = Claude.turns(in: code([article("one", [label("u1", "You said"), intro, list]),
+                                    article("two", [label("u2", "You said"), list])]))
+    let result = Claude.transcript(rows, streaming: false)
+    #expect(result.passages.map(\.message.text) == ["Please:\nCheck spelling.", "Check spelling."])
+    #expect(result.passages.first?.runs.last?.listMarkers == ["1. "])
+}
+
+@Test func claudeCodeSeparatesFencedSourceFromExecutionOutput() throws {
+    let fence = group("source", ["epitaxy-diff", "epitaxy-fence"], [
+        group("lines", ["epitaxy-code-card"], [leaf("code", "echo hello")])
+    ])
+    let output = group("terminal", ["epitaxy-card-outline-overlay", "text-code", "overflow-y-auto", "max-h-40"],
+                       [leaf("result", "hello")])
+    let block = group("block", ["epitaxy-codeblock"], [
+        group("source-wrapper", ["epitaxy-codeblock-source"], [fence]), output
+    ])
+    let row = article("answer", [label("heading", "Claude responded"), group("words", ["prose"], [
+        group("intro", [], [leaf("first", "Run:")]), block,
+        group("diff", ["epitaxy-diff"], [leaf("change", "Edit")]),
+        group("end", [], [leaf("last", "Done.")])
+    ])])
+    let result = Claude.transcript(Claude.turns(in: code([row])), streaming: false)
+    let reply = try #require(result.passages.first?.message)
+    #expect(reply.text == "Run:\necho hello\nDone.")
+    #expect(reply.codeRanges == [NSRange(location: 5, length: 10)])
+    #expect(Reading([reply.passage], policy: .skip).text == "Run:\n\nDone.")
+    #expect(Claude.excluded(output))
+    #expect(!Claude.excluded(fence))
+}

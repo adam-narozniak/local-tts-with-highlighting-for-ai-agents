@@ -385,7 +385,8 @@ struct Node: Sendable {
         classes.contains { name in
             let lower = name.lowercased()
             return lower.hasPrefix("codeblock") || lower.hasPrefix("code-block") || lower.hasPrefix("codecontent-")
-                || lower == "epitaxy-codeblock" || lower == "hljs" || lower == "md-code-block" || lower == "md-pre"
+                || lower == "epitaxy-codeblock" || lower == "epitaxy-fence"
+                || lower == "hljs" || lower == "md-code-block" || lower == "md-pre"
                 || lower == "cm-content" || lower.hasPrefix("pre-")
                 || lower == "group/code" || lower == "aui-shiki" || lower == "shiki"
         } || classes.isSuperset(of: ["font-mono", "whitespace-pre-wrap", "leading-snug"])

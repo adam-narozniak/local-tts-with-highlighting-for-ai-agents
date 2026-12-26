@@ -25,10 +25,14 @@ enum Claude {
             || node.isControl && !node.isLink { return true }
         if ["AXApplicationDialog", "AXAlertDialog", "AXTimeGroup", "AXDocumentMath",
             "AXFieldset"].contains(node.subrole) { return true }
+        // Claude reuses the diff renderer for Markdown fences. The terminal
+        // output is a sibling of the source and must never supply speech.
+        if node.classes.contains("epitaxy-diff") && !node.classes.contains("epitaxy-fence") { return true }
+        if node.classes.isSuperset(of: ["epitaxy-card-outline-overlay", "text-code"]) { return true }
         return !node.classes.isDisjoint(with: [
             "hidden", "invisible", "katex", "katex-mathml", "cds-message-actions", "cds-toast-stack",
             "epitaxy-approval-card", "epitaxy-question-card", "epitaxy-tool-card-in-flow",
-            "epitaxy-diff", "epitaxy-notice-row", "epitaxy-status-slot",
+            "epitaxy-notice-row", "epitaxy-status-slot",
             "epitaxy-message-reactions", "epitaxy-user-attachments", "epitaxy-document-prose",
             "cds-message-actions-outset", "sticky"
         ]) || node.classes.contains("sr-only") && node.role != "AXHeading"
@@ -47,6 +51,7 @@ enum Claude {
     }
 
     static func body(_ node: Node) -> ChatRole? {
+        if node.role == "AXList", node.classes.contains("epitaxy-user-list") { return .user }
         guard node.role == "AXGroup" else { return nil }
         if node.classes.contains("cds-message-bubble") || node.classes.contains("epitaxy-user-turn")
             || node.classes.isSuperset(of: ["text-prose", "whitespace-pre-wrap"]) {
@@ -119,43 +124,59 @@ enum Claude {
         return panes.filter { !$0.turns.isEmpty || !$0.editors.isEmpty }
     }
 
-    /// Keep a row's identity as its streaming paragraphs are replaced.
+    /// Chat wraps each turn in an article. Code assigns the article only to
+    /// the first virtual row, which can be a tool with no readable words.
+    /// Keep its ID for subsequent message rows until the next turn begins.
     static func turns(in viewport: Node) -> [Transcript.Blocks] {
         let code = isCodeViewport(viewport)
         guard code || viewport.subrole == "AXApplicationGroup" else { return [] }
         var turns = [Transcript.Blocks]()
-        var active: Int?
-        func visit(_ node: Node, article: String?) {
+        var pending: String?
+        var current: Transcript.Blocks?
+
+        func finish() {
+            if let current, !current.content.isEmpty { turns.append(current) }
+            current = nil
+            pending = nil
+        }
+
+        func visit(_ node: Node, article: String?, inRow: Bool) {
             guard !excluded(node) else { return }
             if node.subrole == "AXDocumentArticle" {
                 guard article == nil, code || node.classes.contains("group/message-row") else { return }
-                active = nil
-                for child in node.children { visit(child, article: node.id) }
-                active = nil
+                finish()
+                pending = node.id
+                for child in node.children { visit(child, article: node.id, inRow: true) }
+                if !code { finish() }
                 return
             }
             if isSpeaker(node), article != nil || code {
-                active = nil
+                finish()
                 if let role = speaker(node.text) {
-                    active = turns.count
-                    turns.append(.init(id: article ?? node.id, role: role))
+                    current = .init(id: article ?? node.id, role: role)
                 }
-            } else if let role = body(node) {
-                // A virtualized Code row can omit both its article and heading.
-                // Each user wrapper starts a prompt, even after an interruption.
-                let standalone = code && article == nil && node.classes.contains("epitaxy-user-turn")
-                if let active, turns[active].role == role, !standalone || turns[active].content.isEmpty {
-                    turns[active].content.append(node)
-                } else if standalone || code && active == nil && article != nil {
-                    active = turns.count
-                    turns.append(.init(id: article ?? node.id, role: role, content: [node]))
-                }
-            } else if node.role == "AXGroup" {
-                for child in node.children { visit(child, article: article) }
+                return
             }
+            if let role = body(node) {
+                if code, article == nil, node.classes.contains("epitaxy-user-turn") {
+                    // A standalone prompt can interrupt a reply or follow a
+                    // previous prompt without an accessible speaker heading.
+                    if current?.role != .user || current?.content.isEmpty != true { finish() }
+                    if current == nil { current = .init(id: node.id, role: .user) }
+                }
+                if code, current == nil, let pending, article != nil || inRow && role == .assistant {
+                    current = .init(id: pending, role: role)
+                }
+                if current?.role == role { current?.content.append(node) }
+                return
+            }
+            guard node.role == "AXGroup" else { return }
+            let row = inRow || !node.classes.isDisjoint(with: ["flow-root", "group/message-row"])
+            for child in node.children { visit(child, article: article, inRow: row) }
         }
-        visit(viewport, article: nil)
-        return turns.filter { !$0.content.isEmpty }
+        visit(viewport, article: nil, inRow: false)
+        finish()
+        return turns
     }
 
     static func transcript(_ turns: [Transcript.Blocks], streaming: Bool, pane: ChatPane = .main) -> Transcript {
