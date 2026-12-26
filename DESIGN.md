@@ -75,7 +75,10 @@
    Code uses a virtual scroller and can expose a prompt as an
    `epitaxy-user-turn` or separate paragraphs and lists. A Code reply
    can span several virtual rows. Only its first row has the article ID,
-   even when that row contains a tool call. Fences use the same UTF-16
+   even when that row contains a tool call. If that row unloads, the first
+   mounted message row anchors the remaining reply. A nested
+   `epitaxy-side-chat` owns its focus and Stop state even while empty.
+   Fences use the same UTF-16
    mapping as the other hosts. Terminal output, tool and approval cards,
    composer drafts and MathML are excluded. Test the sanitized layouts
    with `swift test --filter claude`. The Code layout is based on the

@@ -212,3 +212,45 @@ private func answer(_ text: String) -> Node {
     #expect(Claude.excluded(output))
     #expect(!Claude.excluded(fence))
 }
+
+@Test func claudeCodeReadsMountedContinuationWhenOpeningArticleUnloads() {
+    func row(_ id: String, _ text: String) -> Node {
+        group(id, ["flow-root"], [
+            group(id + "-group", ["group/msg", "group/message-row"], [
+                group(id + "-prose", ["prose"], [leaf(id + "-text", text)])
+            ])
+        ])
+    }
+    let continuation = [
+        row("middle", "Part two."),
+        group("tool", ["epitaxy-tool-card-in-flow"], [row("hidden", "Output")]),
+        row("end", "Finished.")
+    ]
+    let thread = code(continuation + [prompt(), article("new", [row("reply", "Another answer.")])])
+    let result = Claude.transcript(Claude.turns(in: thread), streaming: true)
+    #expect(result.passages.map(\.message.id) == ["middle", "prompt", "new"])
+    #expect(result.passages.map(\.message.text) == ["Part two.\nFinished.", "Show me 🧩.", "Another answer."])
+    #expect(Claude.turns(in: feed(continuation)).isEmpty)
+    #expect(Claude.turns(in: code([group("file", ["prose"], [leaf("plain", "Unscoped")])])).isEmpty)
+}
+
+@Test func claudeNestedCodeSideSessionOwnsItsFocusAndStopButton() throws {
+    let composer = group("side-input", ["epitaxy-prompt-input"])
+    let stop = Node(id: "stop", role: "AXButton", text: "Stop")
+    for populated in [false, true] {
+        let messages = populated ? [article("side-reply", [group("side-body", ["prose"], [leaf("s", "Side.")])])] : []
+        let scroll = group("side-scroll", ["h-full", "overflow-x-hidden", "[contain:strict]",
+                                           "[scrollbar-gutter:stable_both-edges]"], messages)
+        let side = group("side", ["epitaxy-side-chat"], [scroll, composer, stop], subrole: "AXApplicationGroup")
+        let main = group("main", ["dframe-pane", "dframe-pane-primary"], [
+            code([answer("Main.")]), group("main-input", ["epitaxy-prompt-input"]), side
+        ])
+        let panes = Claude.panes(in: Node(id: "web", role: "AXWebArea", children: [main]))
+        try #require(panes.count == 2)
+        #expect(panes[0].primary && !panes[0].streaming && panes[0].editors == ["main-input"])
+        #expect(panes[0].turns.map(\.id) == ["answer"])
+        #expect(!panes[1].primary && panes[1].streaming && panes[1].editors == ["side-input"])
+        #expect(panes[1].container == "side")
+        #expect(panes[1].turns.map(\.id) == (populated ? ["side-reply"] : []))
+    }
+}

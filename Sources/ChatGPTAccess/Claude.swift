@@ -4,14 +4,15 @@ import Foundation
 /// view in Code. Either can drop intermediate divs from the macOS AX tree.
 enum Claude {
     static func isPane(_ node: Node) -> Bool {
-        node.role == "AXGroup" && (node.classes.contains("dframe-pane")
-            || node.classes.contains("epitaxy-chat-panel-body"))
+        node.role == "AXGroup" && !node.classes.isDisjoint(with: [
+            "dframe-pane", "epitaxy-chat-panel-body", "epitaxy-side-chat"
+        ])
     }
 
     static func isCodeViewport(_ node: Node) -> Bool {
         node.role == "AXGroup" && node.classes.isSuperset(of: [
-            "h-full", "overflow-y-auto", "overflow-x-hidden", "[scrollbar-gutter:stable_both-edges]"
-        ])
+            "h-full", "overflow-x-hidden", "[scrollbar-gutter:stable_both-edges]"
+        ]) && !node.classes.isDisjoint(with: ["overflow-y-auto", "[contain:strict]"])
     }
 
     // The Code input wrapper owns focus even when its editor is empty.
@@ -94,13 +95,15 @@ enum Claude {
             }
             guard !excluded(node), !node.isLink else { return }
             var current = index
-            if inWeb, isPane(node), index == nil || node.classes.contains("dframe-pane") {
+            // A Code side session lives inside its owning desktop frame.
+            // Its application group is a focus boundary, not the feed itself.
+            let side = node.classes.contains("epitaxy-side-chat")
+            if inWeb, isPane(node), index == nil || side || node.classes.contains("dframe-pane") {
                 current = panes.count
                 let primary = node.classes.contains("dframe-pane-primary")
-                    || !node.classes.contains("dframe-pane") && panes.isEmpty
+                    || !side && !node.classes.contains("dframe-pane") && panes.isEmpty
                 panes.append(Pane(container: node.id, primary: primary, viewport: node.id))
-            }
-            if let current {
+            } else if let current {
                 if node.classes.contains("dframe-header") || node.classes.contains("shell-title-row") {
                     panes[current].header = node.id
                     return
@@ -140,13 +143,13 @@ enum Claude {
             pending = nil
         }
 
-        func visit(_ node: Node, article: String?, inRow: Bool) {
-            guard !excluded(node) else { return }
+        func visit(_ node: Node, article: String?, rowID: String?) {
+            guard !excluded(node), !isPane(node) else { return }
             if node.subrole == "AXDocumentArticle" {
                 guard article == nil, code || node.classes.contains("group/message-row") else { return }
                 finish()
                 pending = node.id
-                for child in node.children { visit(child, article: node.id, inRow: true) }
+                for child in node.children { visit(child, article: node.id, rowID: nil) }
                 if !code { finish() }
                 return
             }
@@ -164,17 +167,23 @@ enum Claude {
                     if current?.role != .user || current?.content.isEmpty != true { finish() }
                     if current == nil { current = .init(id: node.id, role: .user) }
                 }
-                if code, current == nil, let pending, article != nil || inRow && role == .assistant {
-                    current = .init(id: pending, role: role)
+                if code, current == nil, let article {
+                    current = .init(id: article, role: role)
+                } else if code, article == nil, role == .assistant, let rowID {
+                    // When virtualization unloads the opening article, the
+                    // first mounted message row anchors the remaining reply.
+                    if current?.role == .user { finish() }
+                    if current == nil { current = .init(id: pending ?? rowID, role: .assistant) }
                 }
                 if current?.role == role { current?.content.append(node) }
                 return
             }
             guard node.role == "AXGroup" else { return }
-            let row = inRow || !node.classes.isDisjoint(with: ["flow-root", "group/message-row"])
-            for child in node.children { visit(child, article: article, inRow: row) }
+            let isRow = !node.classes.isDisjoint(with: ["flow-root", "group/message-row"])
+            let row = rowID ?? (isRow ? node.id : nil)
+            for child in node.children { visit(child, article: article, rowID: row) }
         }
-        visit(viewport, article: nil, inRow: false)
+        visit(viewport, article: nil, rowID: nil)
         finish()
         return turns
     }
