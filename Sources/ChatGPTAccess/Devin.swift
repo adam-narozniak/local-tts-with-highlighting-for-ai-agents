@@ -35,12 +35,22 @@ enum Devin {
         node.role == "AXGroup" && node.classes.isSuperset(of: ["group/message-wrapper", "group/actions-host"])
     }
 
-    static func speaker(_ label: String) -> ChatRole? {
-        switch label {
-        case "User message": .user
-        case "Devin message", "Devin Local message", "Cascade message": .assistant
-        default: nil
-        }
+    static func speaker(_ label: String, in row: Node) -> ChatRole? {
+        if label == "User message" { return .user }
+        if label == "Devin message" { return .assistant }
+        // A named agent replaces "Devin" in the English accessibility label.
+        // The reply row has its own gap and lacks the prompt alignment classes.
+        let suffix = " message"
+        guard row.classes.contains("gap-1"), row.classes.isDisjoint(with: ["pt-0.5", "ml-auto", "mr-0"]),
+              label.hasSuffix(suffix), !label.dropLast(suffix.count).allSatisfy(\.isWhitespace) else { return nil }
+        return .assistant
+    }
+
+    /// The history box includes the responsive inner gutter on both sides.
+    /// Only use that guaranteed space, even if an avatar adds more indentation.
+    static func contentColumn(in history: CGRect) -> CGRect {
+        let gutter = min(36, max(16, history.width / 2 - 188))
+        return history.insetBy(dx: gutter, dy: 0)
     }
 
     static func isProse(_ node: Node) -> Bool {
@@ -115,7 +125,7 @@ enum Devin {
               !isComposer(node), !isViewport(node) else { return }
         if node.classes.isSuperset(of: ["sticky", "top-0"]) { pane.header = node.id; return }
         if isRow(node) {
-            guard let role = speaker(node.text) else { return }
+            guard let role = speaker(node.text, in: node) else { return }
             var turn = Transcript.Blocks(id: node.id, role: role)
             for child in node.children {
                 collectBody(child, turn: &turn, clips: &pane.clips, rowChild: true)

@@ -25,7 +25,7 @@ import Testing
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["LOCAL_TTS_PREVIEW_DIR"] != nil))
 @MainActor func previewDevin() async throws {
-    try await renderAgentChat(.devin, filename: "Devin.png", title: "Devin Desktop",
+    try await renderAgentChat(.devin, filename: "Devin.png", title: "Devin",
                               bubbleColor: NSColor(rgb: 0xebf3ff))
 }
 
@@ -37,10 +37,10 @@ import Testing
     _ = NSApplication.shared
     let path = try #require(ProcessInfo.processInfo.environment["LOCAL_TTS_PREVIEW_DIR"])
     let output = URL(fileURLWithPath: path, isDirectory: true).appending(path: filename)
-    let size = CGSize(width: 930, height: 310)
+    let size = CGSize(width: app == .devin ? 736 : 930, height: 310)
     let canvas = CGRect(origin: .zero, size: size)
     let viewport = canvas.divided(atDistance: 56, from: .minYEdge).remainder
-    let column = viewport.insetBy(dx: (viewport.width - 768) / 2, dy: 0)
+    let column = app == .devin ? Devin.contentColumn(in: viewport) : viewport.insetBy(dx: (viewport.width - 768) / 2, dy: 0)
     func appKit(_ rect: CGRect) -> CGRect {
         CGRect(x: rect.minX, y: size.height - rect.maxY, width: rect.width, height: rect.height)
     }
@@ -166,4 +166,16 @@ import Testing
     let bitmap = try #require(NSBitmapImageRep(data: data))
     let png = try #require(bitmap.representation(using: .png, properties: [:]))
     try png.write(to: output)
+}
+
+@Test(arguments: [336, 500])
+@MainActor func devinShowsPlayInsideFullWidthHistory(width: Int) throws {
+    let viewport = CGRect(x: 540, y: -900, width: CGFloat(width), height: 600)
+    let column = Devin.contentColumn(in: viewport)
+    let anchors = MessageAnchors(viewport: viewport, column: column)
+    let line = CGRect(x: column.minX, y: -850, width: 185, height: 17)
+    let anchor = try #require(anchors.anchor(for: line))
+    let button = try #require(MessageButton.frame(for: anchor, in: viewport, allowNarrow: ChatApp.devin.allowsNarrowButtons))
+    #expect(viewport.contains(button))
+    #expect(button.maxX < line.minX)
 }

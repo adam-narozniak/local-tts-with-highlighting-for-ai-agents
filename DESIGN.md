@@ -102,6 +102,8 @@
    Devin Desktop retains the Windsurf bundle ID `com.exafunction.windsurf`.
    Inside `message-history`, the reader identifies `group/message-wrapper`
    rows by their “User message” and “Devin message” Accessibility labels.
+   Named agents use the same reply layout with a custom speaker label.
+   Play buttons sit inside the history's padded gutter in narrow panes.
    Chromium can flatten the Markdown container, leaving paragraphs
    directly inside the message body. The folding container limits
    highlights to visible lines. Tool output, drafts, editor content and

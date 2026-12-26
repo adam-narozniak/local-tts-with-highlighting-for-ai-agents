@@ -185,7 +185,7 @@ private final class PaneReader {
 
     private func buttonPositions(_ messages: [ChatMessage], in sample: Sample, checkMovement: Bool) -> [String: CGRect] {
         guard !messages.isEmpty else { return [:] }
-        let layout = MessageAnchors(viewport: sample.viewport, column: sample.capture.column?.frame)
+        let layout = MessageAnchors(viewport: sample.viewport, column: sample.capture.contentColumn)
         let rows = firstLines(messages, in: sample, layout: layout, checkMovement: checkMovement)
         guard sample.capture.canAnchorLastLine else { return rows }
         // A ChatGPT side tab can open at the end of a long reply.
@@ -696,6 +696,10 @@ private final class Capture {
     private var neighbors: [AXUIElement] = []
     private(set) var transcriptContent: AXUIElement?
     private(set) var column: AXUIElement?
+    var contentColumn: CGRect? {
+        guard let frame = column?.frame else { return nil }
+        return host == .devin ? Devin.contentColumn(in: frame) : frame
+    }
     private var hasHermesTurnColumn = false
     private var topInset: CGFloat = 0
     private var header: AXUIElement?
@@ -1047,7 +1051,7 @@ private extension Capture {
             elements[node.id] = element
             if Devin.isRow(node) {
                 guard let label = ["AXDescription", "AXTitle"].compactMap({ element.value($0) as? String })
-                    .first(where: { Devin.speaker($0) != nil }) else { return nil }
+                    .first(where: { Devin.speaker($0, in: node) != nil }) else { return nil }
                 node.text = label
             }
             if !Devin.isProse(node) {

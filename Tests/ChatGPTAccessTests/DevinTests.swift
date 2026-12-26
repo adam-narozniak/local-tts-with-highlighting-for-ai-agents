@@ -163,3 +163,16 @@ func devinIncludesTableBetweenBubbleSegments(label: String, layout: String) thro
     #expect(reply.message.codeRanges == [NSRange(location: 0, length: 14)])
     #expect(reply.runs.map(\.range.location) == [0, 4, 6])
 }
+
+@Test func devinNamedAgentsRequireAnAssistantMessageRow() throws {
+    let reply = message("a", "Example Bot message", [text("s", "Ready.")])
+    var unrelated = message("b", "Other message", [text("discard", "Ignore this.")])
+    unrelated.classes.remove("gap-1")
+    var user = message("c", "User message", [text("ignore", "Unidentified prompt")])
+    user.text = "Unknown message"
+    let pane = try #require(panes([session("main", [unrelated, user, reply])]).first)
+    let transcript = Devin.transcript(pane.turns, streaming: true)
+    #expect(transcript.passages.map(\.message.role) == [.assistant])
+    #expect(transcript.passages.map(\.message.text) == ["Ready."])
+    #expect(transcript.isStreaming)
+}
