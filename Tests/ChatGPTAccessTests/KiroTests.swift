@@ -1,5 +1,6 @@
 import Foundation
 import struct ReaderCore.Reading
+import struct ReaderCore.StreamEvidence
 import Testing
 @testable import ChatGPTAccess
 
@@ -191,16 +192,22 @@ private func panes(_ sessions: [Node], signedOut: Bool = false) -> [WebChatPane]
         Node(id: "code", role: "AXGroup", subrole: "AXCodeStyleGroup", classes: ["[counter-reset:line]"],
              children: [text("line", "f()")])
     ])
-    for fence in [empty, loaded] {
+    func capture(_ fence: Node, after: String) throws -> Passage {
         let reply = Transcript.Blocks(id: "r", role: .assistant, content: [
-            text("before", "Before."), fence, text("after", "After.")
+            text("before", "Before."), fence, text("after", after)
         ])
-        let result = try #require(Kiro.transcript([reply], streaming: false).passages.first)
+        return try #require(Kiro.transcript([reply], streaming: true).passages.first)
+    }
+    for (fence, replacement) in [(empty, loaded), (loaded, empty)] {
+        let result = try capture(fence, after: "After.")
         let passage = result.message.passage
         let stopped = Reading([passage], policy: .stop)
         #expect(stopped.stoppedAtCode && stopped.text == "Before.")
         #expect(Reading([passage], policy: .skip).text == "Before.\n\nAfter.")
         #expect(result.runs.last?.sourceID == "after")
+        let next = try capture(replacement, after: "After. Another sentence.").message.passage
+        var evidence = StreamEvidence()
+        #expect(evidence.refresh(from: passage, to: next, policy: .skip) == .matching)
     }
     let codeOnly = Transcript.Blocks(id: "code", role: .assistant, content: [empty])
     let passages = Kiro.transcript([codeOnly], streaming: false).passages.map(\.message.passage)

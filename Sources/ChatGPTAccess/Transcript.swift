@@ -581,6 +581,8 @@ struct Transcript {
         /// A virtualized fence still separates two prose sections. Reserve
         /// one silent UTF-16 unit for Stop and Skip, with no AX glyph target.
         mutating func reserveCodeBoundary() {
+            // Match append's prose prefix when the fence loads mid-stream.
+            if !text.isEmpty { text += "\n" }
             blocks.append(NSRange(location: text.utf16.count, length: 1))
             text += "\n"
             lastParagraph = nil
