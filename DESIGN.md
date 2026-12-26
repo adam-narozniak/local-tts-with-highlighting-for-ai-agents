@@ -212,8 +212,21 @@ handler remains the single owner of key registration. Signed builds with a
 configured Sparkle EdDSA key also expose a reused **Check for Updates…** row
 that switches in place to **Update Available** when a scheduled check finds a
 newer release. Background update checks use Sparkle's gentle reminders and
-never steal focus from the active chat. While Settings or an update window is
-visible, overlay controls stay hidden.
+never steal focus from the active chat. While Settings, an update window, or
+the first-run Accessibility setup guide is visible, overlay controls stay
+hidden.
+
+When Accessibility permission is not yet granted, Local TTS opens **System
+Settings → Privacy & Security → Accessibility** and docks a compact native
+translucent companion card flush beside System Settings using live WindowServer
+bounds (choosing the right or left edge on the same display). The card animates
+a directional drag cue toward System Settings (respecting Reduce Motion),
+exposes `Bundle.main.bundleURL` via a native AppKit `NSDraggingSource`
+(`mouseDownCanMoveWindow = false`, `acceptsFirstMouse = true`) so users can drag
+`Local TTS.app` straight into System Settings without opening Finder, offers an
+explicit user-triggered **Reset old entry** action (`tccutil reset Accessibility
+<bundleID>`) for stale dev-signed TCC entries, and closes automatically once
+`ChatReader.isTrusted` becomes true.
 
 An error can request the menu from a playback task. Opening a menu
 synchronously inside a main-queue block stalls other queued work until

@@ -58,6 +58,7 @@ final class AppModel {
     let player: Player
     var showMenu: (() -> Void)?
     var showSettings: (() -> Void)?
+    var showAccessibilityGuide: (() -> Void)?
     var trusted = ChatReader.isTrusted
     var notice: String?
     var autoFollow: Bool {
@@ -294,13 +295,18 @@ final class AppModel {
         return task
     }
 
-    func connect() {
-        // Open exactly one settings pane on an explicit click. A second AX
-        // prompt here would compete with System Settings for the same grant.
-        guard !ChatReader.isTrusted else { trusted = true; return }
+    func openAccessibilitySettings() {
         if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_Accessibility") {
             NSWorkspace.shared.open(url)
         }
+    }
+
+    func connect(isTrusted: Bool = ChatReader.isTrusted, openSettings: (() -> Void)? = nil) {
+        // Open the floating drag-and-drop setup guide alongside System Settings
+        // rather than triggering a competing modal Accessibility prompt.
+        guard !isTrusted else { trusted = true; return }
+        showAccessibilityGuide?()
+        (openSettings ?? openAccessibilitySettings)()
     }
 
     private func report(_ message: String) {

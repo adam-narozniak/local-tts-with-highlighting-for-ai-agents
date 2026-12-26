@@ -30,11 +30,13 @@ Use an Apple silicon Mac with macOS 15 or later.
 Launch **Local TTS** from your Applications folder and open a conversation in
 ChatGPT, Antigravity or Hermes Agent.
 
-1. Click the waveform in the menu bar. If prompted, choose **Open Accessibility
-   Settings** and enable **Local TTS**. If it is missing, click **+**, press
-   **⇧⌘G**, and enter `/Applications/Local TTS.app` (or
-   `~/Applications/Local TTS.app` if you installed from source via
-   `scripts/install.sh`).
+1. On first launch (or from the waveform menu's **Open Accessibility Settings…**
+   item), Local TTS opens **System Settings → Privacy & Security →
+   Accessibility** and docks a compact floating card beside it. Drag the
+   **Local TTS** icon straight from that card into the Accessibility list—no
+   Finder needed. If an older build left a stale entry whose switch looks on but
+   doesn't connect, click **Already enabled? Reset old entry**, then drag the
+   icon in again.
 2. Click Play beside a message or choose **Read latest reply** from the
    waveform menu. For a passage, select text within one message and choose
    **Read selection**.

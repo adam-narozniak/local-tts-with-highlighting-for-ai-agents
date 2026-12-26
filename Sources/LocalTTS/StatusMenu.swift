@@ -25,7 +25,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         notice.image = NSImage(systemSymbolName: "exclamationmark.triangle", accessibilityDescription: nil)
         menu.addItem(notice)
         access.subtitle = "Enable Local TTS to read chats."
-        access.toolTip = "If Local TTS is missing, click + and select it in your Applications folder."
+        access.toolTip = "Opens the setup guide and macOS Accessibility Settings."
         add("Open Accessibility Settings…", "accessibility", #selector(connect), item: access)
         readingItems = [
             add("Read latest reply", "play.fill", #selector(readLatest), .latest),
