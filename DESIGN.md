@@ -159,6 +159,20 @@
    scrollbar. Check that the first turn remains available as the second
    reply grows and that the list and code line breaks survive scrolling.
 
+   Xcode 27.3 uses a SwiftUI list under an editor context. The same
+   hosting view must contain the prompt scroll area, attachment menu
+   and submit or stop button. Only after matching those controls does
+   the reader query transcript text. A prompt has two context menu
+   actions and assistant text has one. The list identifies the pane.
+   A reply can lose its first paragraphs while streaming, so the reader
+   retains a prefix only across overlapping native parts in that pane.
+   Native attributed text supplies link ranges. Each selection is scoped
+   to one text source. The reader treats monospaced code cards as code
+   and maps table outlines by row. Code and sort button labels have no
+   glyph bounds. Verify in an empty workspace with a local ACP agent
+   streaming alternating prose and code, a table and a repeated reply.
+   Check the editor after the first prompt scrolls out of the list.
+
    In Hermes Agent, discovery walks metadata inside the root web area to
    locate each visible chat surface (`bg-(--ui-chat-surface-background)` with
    `isolate` and `flex-col`) or group chat room surface, skipping hidden and

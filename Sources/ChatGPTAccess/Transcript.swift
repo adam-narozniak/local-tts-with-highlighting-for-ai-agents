@@ -493,6 +493,13 @@ struct Passage {
             match = source.range(of: pattern, options: .regularExpression)
         }
         guard match.location != NSNotFound, match.length > 0 else { return nil }
+        let repeated = list?.repeated ?? (source.range(of: source.substring(with: match), options: [.literal, .backwards]) != match)
+        return selected(range: match, repeated: repeated)
+    }
+
+    func selected(range match: NSRange, repeated: Bool = false) -> Passage? {
+        guard match.length > 0, Range(match, in: message.text) != nil else { return nil }
+        let source = message.text as NSString
         func overlap(_ range: NSRange) -> NSRange? {
             let common = NSIntersectionRange(match, range)
             guard common.length > 0 else { return nil }
@@ -510,9 +517,6 @@ struct Passage {
                        previousID: run.previousID, isCode: run.isCode, isLink: run.isLink,
                        isTableCell: run.isTableCell, inlineLinks: run.inlineLinks)
         }
-        // A numbered marker can disambiguate otherwise identical items.
-        // Check for duplicates in the representation Chromium matched.
-        let repeated = list?.repeated ?? (source.range(of: selection.text, options: [.literal, .backwards]) != match)
         return Passage(message: selection, runs: repeated ? [] : fragments, in: message.origin?.pane)
     }
 

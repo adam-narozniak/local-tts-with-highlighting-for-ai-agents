@@ -53,6 +53,12 @@ import Testing
                               bubbleColor: NSColor(rgb: 0xf0f3f6))
 }
 
+@Test(.enabled(if: ProcessInfo.processInfo.environment["LOCAL_TTS_PREVIEW_DIR"] != nil))
+@MainActor func previewXcode() async throws {
+    try await renderAgentChat(.xcode, filename: "Xcode.png", title: "Xcode  /  Coding Assistant",
+                              bubbleColor: NSColor(rgb: 0xf2f2f7))
+}
+
 /// Render production overlays on the same synthetic exchange for each app.
 /// No host windows, selections or real conversations are captured.
 @MainActor private func renderAgentChat(_ app: ChatApp, filename: String, title: String = "",
@@ -64,13 +70,15 @@ import Testing
     let width: CGFloat = switch app {
     case .devin, .cursor: 736
     case .vsCode: 786
+    case .xcode: 1106
     case .kiro: 620
     default: 930
     }
     let size = CGSize(width: width, height: app == .kiro ? 340 : 310)
     let canvas = CGRect(origin: .zero, size: size)
-    let viewport = canvas.divided(atDistance: [ChatApp.cursor, .vsCode, .kiro].contains(app) ? 72 : 56, from: .minYEdge).remainder
+    let viewport = canvas.divided(atDistance: [ChatApp.cursor, .vsCode, .kiro, .xcode].contains(app) ? 72 : 56, from: .minYEdge).remainder
     let column = switch app {
+    case .xcode: viewport.insetBy(dx: (viewport.width - 695) / 2, dy: 0)
     case .kiro: viewport.insetBy(dx: 8, dy: 0)
     case .vsCode: VSCode.contentColumn(in: viewport)
     case .devin: Devin.contentColumn(in: viewport)
@@ -86,7 +94,7 @@ import Testing
     ]
     let prompt = "How can I keep the chat from jumping when I load older messages?"
     let question = NSAttributedString(string: prompt, attributes: regular)
-    let userBox = CGRect(x: column.maxX - question.size().width - 15, y: 105,
+    let userBox = CGRect(x: app == .xcode ? column.minX + 9 : column.maxX - question.size().width - 15, y: 105,
                          width: question.size().width, height: 18)
     let lead = NSMutableAttributedString(string: "Use a stable scroll anchor to keep the first visible message in place.",
                                         attributes: regular)

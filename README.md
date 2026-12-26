@@ -22,6 +22,7 @@ Settings and Quit. There is no separate reader window.
 | Cursor | Agent chat prompts and replies | Synthetic messages in 2.4.21 and Electron fixtures. |
 | Visual Studio Code | Integrated Chat and Chat Editor | Imported sessions and an offline streaming participant in 1.148.0. |
 | Kiro IDE | Session prompts and replies | Kiro Free on 1.7.76 and offline renderer fixtures. |
+| Xcode | Coding Assistant editor conversations | Xcode 27.3 with an offline test agent in an empty workspace. |
 
 Looking for the browser extension? See
 [Local TTS with Highlighting for Chrome](https://github.com/adam-narozniak/local-tts-with-highlighting).
@@ -191,6 +192,12 @@ Kiro label. Scroll back to the label if it has moved out of view. The
 reader skips reasoning, tool panels, attachments, checkpoints and usage
 details. Kiro can unload offscreen code. Stop at Code still recognizes
 the boundary. Scroll the block into view to hear it with Read Code.
+
+In Xcode 27.3, open a conversation in the Coding Assistant editor.
+Local TTS reads the loaded transcript. Scroll back to load earlier turns.
+Select text in one paragraph for Read Selection. Xcode exposes code cards
+and table headings as buttons, so their labels can be spoken but lack
+word highlights. Clicking them still operates Xcode.
 
 In Antigravity, Local TTS recognizes the English speaker labels “You said”
 and “Agent said” in both conversations. It reads visible inline link

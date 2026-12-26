@@ -10,6 +10,7 @@ public enum ChatApp: String, CaseIterable, Sendable {
     case t3Code = "com.t3tools.t3code"
     case cursor = "com.todesktop.230313mzl4w4u92"
     case kiro = "dev.kiro.desktop"
+    case xcode = "com.apple.dt.Xcode"
     case vsCode = "com.microsoft.VSCode"
     case antigravity = "com.google.antigravity"
     case hermes = "com.nousresearch.hermes-bundled"

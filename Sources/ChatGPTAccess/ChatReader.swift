@@ -24,6 +24,8 @@ private struct Scan {
 }
 
 private actor Discovery {
+    private var xcodeReplies = [ChatPane: Transcript.Blocks]()
+
     func scan(_ target: ChatTarget, includeSelection: Bool) throws
         -> sending (panes: [ChatPane: Scan], focused: ChatPane?) {
         guard ChatReader.isTrusted else { throw ChatAccessError.permission }
@@ -31,7 +33,7 @@ private actor Discovery {
             throw ChatAccessError.notRunning
         }
         let next = try Capture(target: target)
-        var panes = try next.discover()
+        var panes = try next.discover(xcodeReplies: &xcodeReplies)
         let focused = next.focusedPane(in: panes)
         if includeSelection {
             let checkBounds = panes.count > 1
@@ -211,15 +213,17 @@ private final class PaneReader {
         guard sample.capture.canAnchorLastLine else { return rows }
         // A ChatGPT side tab can open at the end of a long reply.
         return layout.includingClippedTurn(rows, messages: messages, first: { message in
-            guard let run = self.passages[message.id]?.runs.first else { return nil }
-            return sample.frame(run.sourceID)
+            guard let runs = self.passages[message.id]?.runs else { return nil }
+            // Xcode may have unmounted the first paragraph of a long reply.
+            let first = runs.first { sample.capture.sources[$0.sourceID] != nil }
+            return first.flatMap { sample.frame($0.sourceID) }
         }, last: { message in
             guard let passage = self.passages[message.id], passage.contains(message),
                   let run = passage.runs.last, run.range.length > 0,
                   let source = sample.capture.sources[run.sourceID] else { return nil }
             let end = run.sourceStart + run.range.length
             let range = (source.text as NSString).rangeOfComposedCharacterSequence(at: end - 1)
-            return source.bounds(range)
+            return source.labelAttribute == nil ? source.bounds(range) : source.element.frame
         })
     }
 
@@ -669,19 +673,23 @@ private final class Capture {
         let headingDocument: AXUIElement?
         let clipContainers: [AXUIElement]
         let pinnedAbove: AXUIElement?
+        let labelAttribute: String?
+        private let textAttribute: String
         let leadingIcon: Bool
         let clamped: Bool
         let insets: NSEdgeInsets
 
         init?(_ element: AXUIElement, useMarker: Bool, clamped: Bool, headingDocument: AXUIElement? = nil,
               clipContainers: [AXUIElement] = [], pinnedAbove: AXUIElement? = nil,
-              insets: NSEdgeInsets = NSEdgeInsets()) {
+              insets: NSEdgeInsets = NSEdgeInsets(), labelAttribute: String? = nil) {
+            self.labelAttribute = labelAttribute
             self.clipContainers = clipContainers
             self.pinnedAbove = pinnedAbove
             self.headingDocument = headingDocument
             self.clamped = clamped
             self.insets = insets
-            guard let value = Self.read(element, useMarker: useMarker, useTitle: headingDocument != nil) else { return nil }
+            textAttribute = labelAttribute ?? (headingDocument == nil ? "AXValue" : "AXTitle")
+            guard let value = Self.read(element, useMarker: useMarker, attribute: textAttribute) else { return nil }
             self.element = element
             text = value.text
             leadingIcon = value.leadingIcon
@@ -692,6 +700,8 @@ private final class Capture {
         // character in the timeline on each sample, since earlier rows can
         // unmount and change document offsets during playback.
         func bounds(_ range: NSRange) -> CGRect? {
+            // Native button labels are audible but have no glyph API.
+            guard labelAttribute == nil else { return nil }
             guard let document = headingDocument else { return element.bounds(range) }
             guard let frame = element.frame, frame.width > 1, frame.height > 4,
                   let start = document.range(at: CGPoint(x: frame.minX + 0.25, y: frame.minY + 1)),
@@ -719,8 +729,8 @@ private final class Capture {
 
         // A link button's AXTitle can describe its destination. Its text
         // marker range provides the displayed label, also used for selection.
-        private static func read(_ element: AXUIElement, useMarker: Bool, useTitle: Bool) -> (text: String, leadingIcon: Bool)? {
-            guard useMarker else { return (element.value(useTitle ? "AXTitle" : "AXValue") as? String).map { ($0, false) } }
+        private static func read(_ element: AXUIElement, useMarker: Bool, attribute: String) -> (text: String, leadingIcon: Bool)? {
+            guard useMarker else { return (element.value(attribute) as? String).map { ($0, false) } }
             guard let markers = element.parameter("AXTextMarkerRangeForUIElement", element),
                   let raw = element.parameter("AXStringForTextMarkerRange", markers) as? String,
                   let label = Node.visibleLinkLabel(raw) else { return nil }
@@ -728,7 +738,7 @@ private final class Capture {
         }
 
         var currentText: String? {
-            guard let current = Self.read(element, useMarker: useMarker, useTitle: headingDocument != nil),
+            guard let current = Self.read(element, useMarker: useMarker, attribute: textAttribute),
                   current.leadingIcon == leadingIcon, current.text.utf16.starts(with: text.utf16) else { return nil }
             return current.text
         }
@@ -818,7 +828,8 @@ private final class Capture {
         host = target.app
         app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.3)
-        allowsProjection = target.app == .legacyChatGPT || (target.app != .openCode && TextLayoutAccess.enabled(on: app) != true)
+        allowsProjection = target.app == .legacyChatGPT ||
+            (![ChatApp.openCode, .xcode].contains(target.app) && TextLayoutAccess.enabled(on: app) != true)
         guard let window = app.element("AXFocusedWindow") ?? app.element("AXMainWindow") else {
             throw ChatAccessError.noWindow
         }
@@ -892,6 +903,7 @@ private final class Capture {
     /// The Chromium marker can span the whole web view, even when requested
     /// on a region. Reject editor selections and match only known turn text.
     func selection(in transcript: Transcript, checkBounds: Bool) -> Passage? {
+        if host == .xcode { return xcodeSelection(in: transcript) }
         guard let region = selectionRoot ?? region else { return nil }
         for editor in editors {
             guard let value = editor.value("AXSelectedTextRange"), CFGetTypeID(value) == AXValueGetTypeID() else { continue }
@@ -921,7 +933,8 @@ private final class Capture {
         return Passage(message: matches[0].message, runs: [])
     }
 
-    func discover() throws -> [ChatPane: Scan] {
+    func discover(xcodeReplies: inout [ChatPane: Transcript.Blocks]) throws -> [ChatPane: Scan] {
+        if host == .xcode { return try xcodePanes(previous: &xcodeReplies) }
         if host == .chatGPT { return try chatGPTPanes() }
         if host == .antigravity { return try antigravityPanes() }
         if host.isHermes { return try hermesPanes() }
@@ -1006,7 +1019,8 @@ private final class Capture {
         guard depth < 96 else { return nil }
         guard remainingNodes > 0, !Task.isCancelled else { throw ChatAccessError.busy }
         remainingNodes -= 1
-        let names = ["AXRole", "AXSubrole", host == .openCode ? "AXIdentifier" : "AXDOMClassList", "ChromeAXNodeId", "AXChildren"]
+        let native = host == .openCode || host == .xcode
+        let names = ["AXRole", "AXSubrole", native ? "AXIdentifier" : "AXDOMClassList", "ChromeAXNodeId", "AXChildren"]
         var result: CFArray?
         let status = AXUIElementCopyMultipleAttributeValues(element, names as CFArray, [], &result)
         if status == .cannotComplete { throw ChatAccessError.busy }
@@ -1015,7 +1029,7 @@ private final class Capture {
         }
         let node = Node(id: nodeID(element, chromeID: attrs[3]), role: role, subrole: attrs[1] as? String ?? "",
                         classes: Set(attrs[2] as? [String] ?? []),
-                        identifier: host == .openCode && role != "AXLink" ? attrs[2] as? String ?? "" : "")
+                        identifier: native && role != "AXLink" ? attrs[2] as? String ?? "" : "")
         return (node, attrs[4] as? [AXUIElement] ?? [])
     }
 
@@ -1645,5 +1659,133 @@ private extension Capture {
         var streaming = false
         for child in children where try inspectComposer(child, depth: depth + 1) { streaming = true }
         return streaming
+    }
+}
+
+private extension Capture {
+    /// Traverse only workspace group metadata until the native chat controls
+    /// identify a transcript. Never descend into source, navigator or prompt text.
+    func xcodePanes(previous: inout [ChatPane: Transcript.Blocks]) throws -> [ChatPane: Scan] {
+        var replies = [ChatPane: Transcript.Blocks]()
+        var panes = [ChatPane: Scan]()
+        func locate(_ element: AXUIElement, depth: Int, inEditor: Bool) throws {
+            guard let (info, children) = try metadata(element, depth: depth),
+                  ["AXWindow", "AXGroup", "AXSplitGroup"].contains(info.role) else { return }
+            var node = info
+            if inEditor, node.subrole == "AXHostingView" {
+                var elements = [String: AXUIElement]()
+                for child in children {
+                    guard let (childInfo, contents) = try metadata(child, depth: depth + 1) else { continue }
+                    var control = childInfo
+                    if control.role == "AXScrollArea" {
+                        elements[control.id] = child
+                        for item in contents {
+                            guard let (info, _) = try metadata(item, depth: depth + 2) else { continue }
+                            elements[info.id] = item
+                            control.children.append(info)
+                        }
+                    }
+                    node.children.append(control)
+                }
+                guard let chat = XcodeChat.pane(in: node), let region = elements[chat.viewport.id],
+                      let list = elements[chat.list.id], let box = region.frame, window.frame?.intersects(box) == true,
+                      let (_, rows) = try metadata(list, depth: depth + 2) else { return }
+                let id = ChatPane.side(chat.list.id)
+                let pane = Capture(windowOf: self, region: region, pane: id)
+                pane.column = list
+                pane.container = element
+                pane.transcriptContent = list
+                let parts = try rows.compactMap { try pane.xcodePart($0) }
+                pane.sessionID = chat.list.id
+                pane.sessionIsGenerating = chat.streaming
+                let turns = XcodeChat.turns(parts, continuing: previous[id])
+                if turns.last?.role == .assistant { replies[id] = turns.last }
+                let transcript = Transcript(turns: turns, streaming: chat.streaming, pane: id)
+                pane.orderedPassages = transcript.passages
+                panes[id] = Scan(capture: pane, transcript: transcript)
+                return
+            }
+            for child in children {
+                try locate(child, depth: depth + 1, inEditor: inEditor || node.identifier == "editor context")
+            }
+        }
+        try locate(window, depth: 0, inEditor: false)
+        previous = replies
+        return panes
+    }
+
+    private func xcodePart(_ element: AXUIElement) throws -> (ChatRole, Node)? {
+        guard let (info, _) = try metadata(element, depth: 0) else { return nil }
+        switch info.role {
+        case "AXStaticText":
+            var actions: CFArray?
+            guard AXUIElementCopyActionNames(element, &actions) == .success,
+                  let role = XcodeChat.speaker(actions: actions as? [String] ?? []),
+                  let text = xcodeText(element, node: info) else { return nil }
+            return (role, text)
+        case "AXButton":
+            guard let label = element.value("AXAttributedDescription") as? NSAttributedString,
+                  XcodeChat.isCodeCard(label),
+                  let source = Source(element, useMarker: false, clamped: false, labelAttribute: "AXDescription"),
+                  label.string.utf16.elementsEqual(source.text.utf16) else { return nil }
+            sources[info.id] = source
+            return (.assistant, Node(id: info.id, role: "AXStaticText", subrole: "AXCodeStyleGroup", text: source.text))
+        case "AXScrollArea":
+            guard let tree = try xcodeTableNode(element, scroll: element, depth: 0),
+                  let table = XcodeTable.normalize(tree) else { return nil }
+            return (.assistant, table)
+        default: return nil
+        }
+    }
+
+    private func xcodeTableNode(_ element: AXUIElement, scroll: AXUIElement, depth: Int) throws -> Node? {
+        guard let (info, children) = try metadata(element, depth: depth) else { return nil }
+        var node = info
+        if node.role == "AXStaticText" { return xcodeText(element, node: node, clippedBy: [scroll]) }
+        if node.subrole == "AXSortButton" {
+            if let source = Source(element, useMarker: false, clamped: false, labelAttribute: "AXTitle") {
+                node.text = source.text
+                sources[node.id] = source
+            }
+            return node
+        }
+        guard ["AXScrollArea", "AXOutline", "AXRow", "AXCell", "AXGroup"].contains(node.role) else { return nil }
+        node.children = try children.compactMap { try xcodeTableNode($0, scroll: scroll, depth: depth + 1) }
+        return node
+    }
+
+    private func xcodeText(_ element: AXUIElement, node: Node, clippedBy: [AXUIElement] = []) -> Node? {
+        guard let count = element.value("AXNumberOfCharacters") as? Int, count > 0,
+              let source = Source(element, useMarker: false, clamped: false, clipContainers: clippedBy),
+              source.text.utf16.count == count else { return nil }
+        var text = node
+        text.text = source.text
+        var range = CFRange(location: 0, length: count)
+        if let input = AXValueCreate(.cfRange, &range),
+           let styled = element.parameter("AXAttributedStringForRange", input) as? NSAttributedString,
+           styled.string.utf16.elementsEqual(source.text.utf16) {
+            text.inlineLinks = XcodeChat.links(in: styled)
+            if !text.inlineLinks.isEmpty { inlineLinks[node.id] = text.inlineLinks }
+        }
+        sources[node.id] = source
+        return text
+    }
+
+    /// The native text view owns its selection. Never search for the same
+    /// string in another answer or ask the editor for its selected text.
+    private func xcodeSelection(in transcript: Transcript) -> Passage? {
+        for passage in transcript.passages {
+            for run in passage.runs {
+                guard let source = sources[run.sourceID], source.labelAttribute == nil,
+                      let value = source.element.value("AXSelectedTextRange"),
+                      CFGetTypeID(value) == AXValueGetTypeID() else { continue }
+                var range = CFRange()
+                guard AXValueGetValue(value as! AXValue, .cfRange, &range),
+                      range.location >= 0, range.length > 0, range.location <= run.range.length - range.length,
+                      source.currentText != nil else { continue }
+                return passage.selected(range: NSRange(location: run.messageOffset(for: range.location), length: range.length))
+            }
+        }
+        return nil
     }
 }

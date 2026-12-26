@@ -17,7 +17,7 @@ public final class TextLayoutAccess {
     public func prepare(for target: ChatTarget? = nil) {
         guard ChatReader.isTrusted else { return }
         sessions = sessions.filter { !$0.value.process.isTerminated }
-        for host in ChatApp.allCases where host != .legacyChatGPT && (target == nil || host == target?.app) {
+        for host in ChatApp.allCases where host != .legacyChatGPT && host != .xcode && (target == nil || host == target?.app) {
             for chat in NSRunningApplication.runningApplications(withBundleIdentifier: host.rawValue)
             where sessions[chat.processIdentifier] == nil && (target == nil || chat.processIdentifier == target?.pid) {
                 let app = AXUIElementCreateApplication(chat.processIdentifier)
