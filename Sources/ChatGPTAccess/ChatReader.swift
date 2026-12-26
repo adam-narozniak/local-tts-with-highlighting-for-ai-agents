@@ -910,6 +910,7 @@ private final class Capture {
             let clamp = clamped
                 || host == .chatGPT && node.classes.contains { $0.hasPrefix("line-clamp-") }
                 || host.isHermes && node.classes.contains("sticky-human-clamp")
+                || host == .claude && node.classes.contains("cds-message-folded")
             for child in children {
                 if let item = try read(child, depth: depth + 1, inThread: active,
                                        inFooter: inFooter || node.isFooter, clamped: clamp) {
@@ -937,7 +938,7 @@ private extension Capture {
             let web = node.role == "AXWebArea"
             if web {
                 guard !inWeb else { return nil }
-            } else if node.isEditor {
+            } else if Claude.isInput(node) {
                 elements[node.id] = element
                 return node
             } else if node.role == "AXButton" {

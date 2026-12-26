@@ -14,15 +14,21 @@ enum Claude {
         ])
     }
 
+    // The Code input wrapper owns focus even when its editor is empty.
+    // Retain the handle, but never descend into a draft.
+    static func isInput(_ node: Node) -> Bool {
+        node.isEditor || node.classes.contains("epitaxy-prompt-input")
+    }
+
     static func excluded(_ node: Node) -> Bool {
-        if node.isEditor || node.excluded || node.role == "AXWebArea"
+        if isInput(node) || node.excluded || node.role == "AXWebArea"
             || node.isControl && !node.isLink { return true }
         if ["AXApplicationDialog", "AXAlertDialog", "AXTimeGroup", "AXDocumentMath",
             "AXFieldset"].contains(node.subrole) { return true }
         return !node.classes.isDisjoint(with: [
             "hidden", "invisible", "katex", "katex-mathml", "cds-message-actions", "cds-toast-stack",
             "epitaxy-approval-card", "epitaxy-question-card", "epitaxy-tool-card-in-flow",
-            "epitaxy-diff", "epitaxy-prompt-input", "epitaxy-notice-row", "epitaxy-status-slot",
+            "epitaxy-diff", "epitaxy-notice-row", "epitaxy-status-slot",
             "epitaxy-message-reactions", "epitaxy-user-attachments", "epitaxy-document-prose",
             "cds-message-actions-outset", "sticky"
         ]) || node.classes.contains("sr-only") && node.role != "AXHeading"
@@ -75,7 +81,7 @@ enum Claude {
                 return
             }
             if let index {
-                if node.isEditor { panes[index].editors.append(node.id); return }
+                if isInput(node) { panes[index].editors.append(node.id); return }
                 if node.role == "AXButton" {
                     if isStopButton(node.text) { panes[index].streaming = true }
                     return
@@ -135,9 +141,12 @@ enum Claude {
                     turns.append(.init(id: article ?? node.id, role: role))
                 }
             } else if let role = body(node) {
-                if let active, turns[active].role == role {
+                // A virtualized Code row can omit both its article and heading.
+                // Each user wrapper starts a prompt, even after an interruption.
+                let standalone = code && article == nil && node.classes.contains("epitaxy-user-turn")
+                if let active, turns[active].role == role, !standalone || turns[active].content.isEmpty {
                     turns[active].content.append(node)
-                } else if code && active == nil && (article != nil || node.classes.contains("epitaxy-user-turn")) {
+                } else if standalone || code && active == nil && article != nil {
                     active = turns.count
                     turns.append(.init(id: article ?? node.id, role: role, content: [node]))
                 }

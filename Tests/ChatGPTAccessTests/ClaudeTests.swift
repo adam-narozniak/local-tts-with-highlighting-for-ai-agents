@@ -120,7 +120,11 @@ private func answer(_ text: String) -> Node {
         group("top", ["shell-title-row"]), feed([prompt(), answer("Hi.")]),
         group("foot", [], [composer], subrole: "AXSectionFooter")
     ])
-    let side = group("other", ["dframe-pane"], [Node(id: "empty", role: "AXTextArea")])
+    let side = group("other", ["dframe-pane"], [
+        group("input", ["epitaxy-prompt-input"], [
+            Node(id: "empty", role: "AXTextArea", children: [leaf("draft-text", "Private draft")])
+        ])
+    ])
     let navigation = group("links", [], [main], subrole: "AXLandmarkNavigation")
     let nested = Node(id: "embed", role: "AXWebArea", children: [main])
     let web = Node(id: "root", role: "AXWebArea", children: [navigation, nested, main, side])
@@ -131,6 +135,24 @@ private func answer(_ text: String) -> Node {
     #expect(panes[0].editors == ["draft"] && panes[0].footer == "foot")
     #expect(panes[0].turns.map(\.id) == ["prompt", "answer"])
     #expect(!panes[1].primary && !panes[1].streaming)
-    #expect(panes[1].turns.isEmpty)
+    #expect(panes[1].turns.isEmpty && panes[1].editors == ["input"])
     #expect(Claude.panes(in: main).isEmpty)
+}
+
+@Test func claudeCodeSeparatesStandalonePromptsAcrossRepliesAndInterruptions() {
+    func bubble(_ id: String) -> Node {
+        group(id, ["epitaxy-user-turn"], [
+            label(id + "-heading", "You said: summary"),
+            group(id + "-p", ["text-prose", "whitespace-pre-wrap"], [leaf(id + "-text", id)])
+        ])
+    }
+    let thread = code([
+        label("initial", "You said"), bubble("First"),
+        label("reply", "Claude responded"), group("words", ["prose"], [leaf("a", "Answer.")]),
+        bubble("Second"), bubble("Third")
+    ])
+    let result = Claude.transcript(Claude.turns(in: thread), streaming: true)
+    #expect(result.passages.map(\.message.id) == ["initial", "reply", "Second", "Third"])
+    #expect(result.passages.map(\.message.text) == ["First", "Answer.", "Second", "Third"])
+    #expect(!result.isStreaming)
 }
