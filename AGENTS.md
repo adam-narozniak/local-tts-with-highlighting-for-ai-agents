@@ -2,9 +2,9 @@
 
 - Develop on topic branches. Never commit directly on main or force-push.
 - Keep the macOS app a menu bar accessory for supported AI agent apps
-  (currently ChatGPT/Codex and Antigravity). Never mirror conversation text
-  in a reader window. Controls must leave the active chat focused and never
-  cross between processes.
+  (currently ChatGPT/Codex, Antigravity and Hermes Agent). Never mirror
+  conversation text in a reader window. Controls must leave the active chat
+  focused and never cross between processes.
 - Keep Accessibility details in ChatGPTAccess and source mapping in
   ReaderCore. Use UTF-16 offsets throughout. Test with sanitized fixtures.
 - Keep the installed app offline. Preserve pinned model hashes, the graph

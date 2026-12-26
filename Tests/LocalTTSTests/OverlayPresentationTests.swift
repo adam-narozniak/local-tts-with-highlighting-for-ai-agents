@@ -263,6 +263,40 @@ private struct Presentation: Equatable {
     }
 }
 
+@Test @MainActor func hermesPlayScrollsOutWithTheFirstLineInBothPanes() throws {
+    let app = NSApplication.shared
+    let left = try #require(NSScreen.screens.map(\.frame.minX).min())
+    let area = CGRect(x: left - 1400, y: 84, width: 360, height: 220)
+    let layout = MessageAnchors(viewport: area, column: area.insetBy(dx: 24, dy: 0))
+    let overlays = ChatOverlays()
+    defer { overlays.hide() }
+    let reply = ChatMessage(id: "hermes-reply", role: .assistant, text: "First line.\nLast line.")
+    for pane in [ChatPane.main, .side("hermes-side")] {
+        var scrolling = ScrollingButtons()
+        for offset: CGFloat in [24, 7, 5, 0, -1, -30, -1, 0, 5, 7, 24] {
+            let first = CGRect(x: area.minX + 24, y: area.minY + offset, width: 9, height: 18)
+            let last = first.offsetBy(dx: 96, dy: 168)
+            let measured = scrolling.positions(in: [reply], layout: layout) { _ in first }
+            var rows = try #require(measured)
+            if pane.canAnchorLastLine(in: .hermes) {
+                rows = layout.includingClippedTurn(rows, messages: [reply], first: { _ in first }, last: { _ in last })
+            }
+            overlays.showButtons(rows, viewport: area, allowNarrow: ChatApp.hermes.allowsNarrowButtons)
+            CATransaction.flush()
+            let panels = app.windows.filter {
+                $0.isVisible && ($0.contentView as? MessageButton)?.identifier?.rawValue == reply.id
+            }
+            let expected = MessageButton.frame(for: first, in: area, allowNarrow: true)
+            #expect(panels.count == (expected == nil ? 0 : 1))
+            if let expected {
+                let panel = try #require(panels.first)
+                let actual = try Presentation.read(CGWindowID(panel.windowNumber))?.frame
+                #expect(actual == expected)
+            }
+        }
+    }
+}
+
 @Test @MainActor func playPauseAndResumeKeepTheSameButtonAndHitTarget() throws {
     let app = NSApplication.shared
     let existing = Set(app.windows)

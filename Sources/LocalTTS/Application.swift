@@ -34,7 +34,7 @@ final class Application: NSObject, NSApplicationDelegate, NSWindowDelegate {
         if let version = model.updates.availableVersion {
             item.button?.toolTip = "Local TTS — Update \(version) available"
         } else {
-            item.button?.toolTip = "Local TTS for ChatGPT and Antigravity"
+            item.button?.toolTip = "Local TTS for ChatGPT, Antigravity and Hermes Agent"
         }
     }
 

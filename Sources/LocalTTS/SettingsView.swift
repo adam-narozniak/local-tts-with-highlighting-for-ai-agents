@@ -61,7 +61,7 @@ struct SettingsView: View {
                 Toggle("Shorten pauses between sentences", isOn: $player.shortPauses)
             }
         }
-        Section("ChatGPT and Antigravity") {
+        Section("ChatGPT, Antigravity and Hermes Agent") {
             Toggle("Show play buttons beside messages", isOn: $model.showButtons)
             Toggle("Follow the spoken word", isOn: $model.autoFollow)
             Picker("Read conversation", selection: $model.speakers) {

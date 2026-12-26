@@ -13,6 +13,7 @@ import Testing
     let model = AppModel(defaults: defaults, volume: 0)
     let chat = ChatTarget(app: .chatGPT, pid: 101)
     let antigravity = ChatTarget(app: .antigravity, pid: 102)
+    let hermes = ChatTarget(app: .hermes, pid: 104)
     func waitForReply() {
         model.player.load(Reading([], policy: .skip), streaming: true)
         model.player.toggle()
@@ -36,6 +37,11 @@ import Testing
     #expect(model.player.state == .paused)
     #expect(!model.updateFocus(nil))
     #expect(model.player.state == .paused)
+    #expect(model.updateFocus(hermes))
+    #expect(model.player.state == .idle)
+    waitForReply()
+    #expect(!model.updateFocus(nil))
+    #expect(model.player.state == .waiting)
     #expect(model.updateFocus(chat))
     #expect(model.player.state == .idle)
 

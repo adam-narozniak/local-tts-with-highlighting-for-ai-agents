@@ -7,7 +7,7 @@ public enum ChatAccessError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .permission: "Allow Accessibility access to read messages."
-        case .notRunning: "Open a conversation in ChatGPT or Antigravity."
+        case .notRunning: "Open a conversation in ChatGPT, Antigravity or Hermes Agent."
         case .noWindow: "Open a conversation in the active chat window."
         case .busy: "The chat app isn’t responding. Try again in a moment."
         }
@@ -167,7 +167,8 @@ private final class PaneReader {
             return layout
         }
         guard let measured else { alignment = ScrollAlignment(); return nil }
-        return alignment.present(measured, spoken: spoken, scroll: scroll)
+        return alignment.present(measured, spoken: spoken, scroll: scroll,
+                                 sticky: capture?.stickyMessageIDs ?? [])
     }
 
     /// The hit test and overlay share a frame cache for each measurement.
@@ -201,27 +202,76 @@ private final class PaneReader {
 
     private func firstLines(_ messages: [ChatMessage], in sample: Sample, layout: MessageAnchors,
                             checkMovement: Bool) -> [String: CGRect] {
-        if !sample.capture.allowsProjection {
-            let passages = passages
-            let rows = scrollingButtons.positions(in: messages, layout: layout) { message in
-                guard let passage = passages[message.id], passage.contains(message),
-                      let run = passage.runs.first, let source = sample.capture.sources[run.sourceID],
-                      let first = source.text.utf16.dropFirst(run.sourceStart).first else { return nil }
-                let length = UTF16.isLeadSurrogate(first) ? 2 : 1
-                let range = NSRange(location: run.sourceStart, length: length)
-                guard let box = source.element.bounds(range) else { return nil }
-                if checkMovement && sample.glyphReference == nil {
-                    sample.glyphReference = (source.element, range, box)
-                }
-                return box
-            }
-            if let rows { return rows }
-        }
-        return layout.visible(in: messages) { message in
+        let stickyIDs = sample.capture.stickyMessageIDs
+        let regular = stickyIDs.isEmpty ? messages : messages.filter { !stickyIDs.contains($0.id) }
+        let passages = passages
+        let glyph: (ChatMessage) -> CGRect? = { message in
             guard let passage = passages[message.id], passage.contains(message),
-                  let first = passage.runs.first else { return nil }
-            return sample.frame(first.sourceID)
+                  let run = passage.runs.first, let source = sample.capture.sources[run.sourceID],
+                  let first = source.text.utf16.dropFirst(run.sourceStart).first else { return nil }
+            let length = UTF16.isLeadSurrogate(first) ? 2 : 1
+            let range = NSRange(location: run.sourceStart, length: length)
+            guard let box = source.element.bounds(range) else { return nil }
+            if checkMovement && sample.glyphReference == nil && !stickyIDs.contains(message.id) {
+                sample.glyphReference = (source.element, range, box)
+            }
+            return box
         }
+        let frameOf: (ChatMessage) -> CGRect? = { message in
+            guard let passage = passages[message.id], passage.contains(message),
+                  let first = passage.runs.first, let box = sample.frame(first.sourceID) else { return nil }
+            if let insets = sample.capture.sources[first.sourceID]?.insets {
+                return Hermes.inset(box, by: insets)
+            }
+            return box
+        }
+        let rows: [String: CGRect]
+        if !sample.capture.allowsProjection,
+           let measured = scrollingButtons.positions(in: regular, layout: layout, glyph: glyph) {
+            rows = measured
+        } else {
+            rows = layout.visible(in: regular, firstRun: frameOf)
+        }
+        guard !stickyIDs.isEmpty else { return rows }
+        let sticky = stickyLines(messages, regular: regular, stickyIDs: stickyIDs,
+                                 in: sample, layout: layout, glyph: glyph, frameOf: frameOf)
+        return layout.mergingSticky(rows, sticky: sticky)
+    }
+
+    /// Measure only sticky prompts near the visible non-sticky window so
+    /// pinned prompts neither break binary search nor cause O(N) IPC.
+    private func stickyLines(_ messages: [ChatMessage], regular: [ChatMessage],
+                             stickyIDs: Set<String>, in sample: Sample, layout: MessageAnchors,
+                             glyph: (ChatMessage) -> CGRect?,
+                             frameOf: (ChatMessage) -> CGRect?) -> [String: CGRect] {
+        let firstRun = sample.capture.allowsProjection ? frameOf : { glyph($0) ?? frameOf($0) }
+        let lower: Int
+        let upper: Int
+        if regular.isEmpty {
+            lower = 0
+            upper = messages.count
+        } else {
+            let start = MessageAnchors.firstBelow(sample.viewport.minY, in: regular, firstRun: firstRun)
+            let end = MessageAnchors.firstBelow(sample.viewport.maxY, in: regular, firstRun: firstRun)
+            let firstRegular = regular[max(0, start.lowerBound - 1)].id
+            let regularIndex = messages.firstIndex { $0.id == firstRegular } ?? 0
+            // One sticky prompt owns every assistant block in its turn pair,
+            // so walk back to the preceding sticky turn rather than stopping at
+            // the first scrolled-off assistant block.
+            lower = messages[...regularIndex].lastIndex { stickyIDs.contains($0.id) } ?? regularIndex
+            if end.upperBound < regular.count,
+               let stop = messages.firstIndex(where: { $0.id == regular[end.upperBound].id }) {
+                upper = stop
+            } else {
+                upper = messages.count
+            }
+        }
+        var result: [String: CGRect] = [:]
+        for message in messages[lower..<upper] where stickyIDs.contains(message.id) {
+            guard let box = firstRun(message), let row = layout.anchor(for: box) else { continue }
+            result[message.id] = row
+        }
+        return result
     }
 
     private func layout(for messages: [ChatMessage], spoken: SpokenRange?, sample: Sample, tracking: Bool) -> OverlayLayout {
@@ -239,7 +289,11 @@ private final class PaneReader {
         }
         if case .positioned(let word, let sentence) = result, !word.isEmpty,
            !spoken.follow || word.contains(where: { WordGeometry.visiblePart(of: $0, in: viewport) != nil }) {
-            return OverlayLayout(viewport: viewport, anchors: anchors, word: word, sentence: sentence)
+            let clippedWord = sample.clipOutsideSticky(word, for: spoken.message.id)
+            let clippedSentence = sample.clipOutsideSticky(sentence, for: spoken.message.id)
+            if !clippedWord.isEmpty || !spoken.follow {
+                return OverlayLayout(viewport: viewport, anchors: anchors, word: clippedWord, sentence: clippedSentence)
+            }
         }
 
         // Mixed layouts and auto-follow still require the individual source
@@ -268,7 +322,8 @@ private final class PaneReader {
             guard sample.viewport.contains(screenPoint), sample.viewport.contains(point) else { return nil }
             let hit = sample.capture.hit(at: point)
             if let hit, hit.isControl || hit.isEditor || hit.role == "AXLink" { return nil }
-            guard let match = word(at: point, in: messages, hit: hit, sample: sample) else { return nil }
+            guard let match = word(at: point, in: messages, hit: hit, sample: sample),
+                  !sample.isOccludedBySticky(point, for: match.id) else { return nil }
             return (match.id, match.offset, match.frame?.offsetBy(dx: 0, dy: shift),
                     match.line?.offsetBy(dx: 0, dy: shift))
         }
@@ -281,8 +336,34 @@ private final class PaneReader {
         let sourceID = hit.flatMap { node in
             sample.frame(node.id)?.contains(point) == true ? node.id : nil
         }
-        let candidates = sourceID != nil ? messages[...] : MessageAnchors.candidates(at: point.y, in: messages) {
-            passages[$0.id]?.runs.first.flatMap { sample.frame($0.sourceID) }
+        let candidates: [ChatMessage]
+        if sourceID != nil {
+            candidates = messages
+        } else if sample.capture.stickyMessageIDs.isEmpty {
+            candidates = Array(MessageAnchors.candidates(at: point.y, in: messages) {
+                passages[$0.id]?.runs.first.flatMap { sample.frame($0.sourceID) }
+            })
+        } else {
+            let stickyIDs = sample.capture.stickyMessageIDs
+            let regular = messages.filter { !stickyIDs.contains($0.id) }
+            var matched = Set(MessageAnchors.candidates(at: point.y, in: regular) {
+                passages[$0.id]?.runs.first.flatMap { sample.frame($0.sourceID) }
+            }.map(\.id))
+            if regular.isEmpty {
+                matched.formUnion(stickyIDs)
+            } else {
+                if let first = messages.firstIndex(where: { matched.contains($0.id) }),
+                   let preceding = messages[..<first].lastIndex(where: { stickyIDs.contains($0.id) }) {
+                    matched.insert(messages[preceding].id)
+                }
+                if let first = messages.firstIndex(where: { matched.contains($0.id) }),
+                   let last = messages.lastIndex(where: { matched.contains($0.id) }) {
+                    for message in messages[first...last] where stickyIDs.contains(message.id) {
+                        matched.insert(message.id)
+                    }
+                }
+            }
+            candidates = messages.filter { matched.contains($0.id) }
         }
         for message in candidates.reversed() {
             // A direct hit searches all turns. Avoid rebuilding any maps for
@@ -351,7 +432,8 @@ private final class PaneReader {
                 let full = textFrames.resolve(id: run.sourceID, text: current, frame: frame,
                                               previous: run.previousID.flatMap(sample.frame), scrollArea: sample.scrollArea)
                 if let full {
-                    let segments = WordGeometry.rectangles(in: current, range: local, frame: full.frame,
+                    let contentFrame = Hermes.inset(full.frame, by: source.insets)
+                    let segments = WordGeometry.rectangles(in: current, range: local, frame: contentFrame,
                                                           previous: full.previous, native: nil, code: run.isCode,
                                                           leadingIcon: source.leadingIcon)
                     rects += segments.compactMap { WordGeometry.visiblePart(of: $0, in: sample.viewport) }
@@ -361,6 +443,9 @@ private final class PaneReader {
                 // During Chromium's initial layout pass no measured glyphs
                 // exist yet. Do not mix a guessed line with native positions.
                 clipped = !sample.viewport.intersects(frame) || frame.height <= 4
+            }
+            if !rects.isEmpty {
+                rects = sample.clipOutsideSticky(rects, for: passage.message.id)
             }
             if follow, rects.isEmpty, clipped, sample.capture.canFollow,
                !source.clamped || !frame.intersects(sample.viewport) || frame.height <= 4 {
@@ -396,7 +481,7 @@ private final class Sample {
     func followTarget(in passage: Passage, at index: Int, source: Capture.Source, range: NSRange) -> AXUIElement {
         let target = passage.followTarget(at: index, word: source.element.bounds(range),
                                           viewport: viewport, scrollArea: scrollArea,
-                                          transcript: capture.chatGPTPassages) { run in
+                                          transcript: capture.orderedPassages) { run in
             guard let candidate = self.capture.sources[run.sourceID], !candidate.clamped else { return nil }
             // AXScrollToVisible targets this whole element. Its first
             // character may be close while its center is many lines away.
@@ -438,6 +523,32 @@ private final class Sample {
         guard let local = run.localRange(for: limit), let current = text(run.sourceID),
               let source = capture.sources[run.sourceID], let frame = frame(run.sourceID) else { return nil }
         return source.render(current, range: local, frame: frame, viewport: viewport)
+    }
+
+    func isOccludedBySticky(_ point: CGPoint, for messageID: String) -> Bool {
+        let baseID = messageID.components(separatedBy: ":selection:").first ?? messageID
+        guard !capture.stickyMessageIDs.isEmpty, !capture.stickyMessageIDs.contains(baseID),
+              let sticky = stickyOccluder(for: baseID) else { return false }
+        return sticky.contains(point)
+    }
+
+    /// A sticky user prompt stays pinned inside its turn pair and floats over
+    /// assistant lines scrolling underneath. Only the immediately preceding
+    /// sticky prompt in transcript order can cover a given assistant message.
+    func clipOutsideSticky(_ rects: [CGRect], for messageID: String) -> [CGRect] {
+        let baseID = messageID.components(separatedBy: ":selection:").first ?? messageID
+        guard !rects.isEmpty, !capture.stickyMessageIDs.isEmpty,
+              !capture.stickyMessageIDs.contains(baseID),
+              let sticky = stickyOccluder(for: baseID) else { return rects }
+        return rects.compactMap { Hermes.clip($0, outside: sticky) }
+    }
+
+    private func stickyOccluder(for baseID: String) -> CGRect? {
+        guard let index = capture.orderedPassages.firstIndex(where: { $0.message.id == baseID }),
+              let sticky = capture.orderedPassages[..<index].last(where: { capture.stickyMessageIDs.contains($0.message.id) }),
+              let run = sticky.runs.first, let box = frame(run.sourceID),
+              box.height >= 10, box.intersects(viewport) else { return nil }
+        return box
     }
 }
 
@@ -500,9 +611,11 @@ private final class Capture {
         let useMarker: Bool
         let leadingIcon: Bool
         let clamped: Bool
+        let insets: NSEdgeInsets
 
-        init?(_ element: AXUIElement, useMarker: Bool, clamped: Bool) {
+        init?(_ element: AXUIElement, useMarker: Bool, clamped: Bool, insets: NSEdgeInsets = NSEdgeInsets()) {
             self.clamped = clamped
+            self.insets = insets
             guard let value = Self.read(element, useMarker: useMarker) else { return nil }
             self.element = element
             text = value.text
@@ -539,12 +652,14 @@ private final class Capture {
     private(set) var canAnchorLastLine = false
     // Keep the order of this pane's live messages even when Play buttons
     // are hidden. The playback map alone has no neighboring messages.
-    private(set) var chatGPTPassages: [Passage] = []
+    private(set) var orderedPassages: [Passage] = []
+    private(set) var stickyMessageIDs: Set<String> = []
     private var region: AXUIElement?
     private var container: AXUIElement?
-    private var rightNeighbor: AXUIElement?
+    private var neighbors: [AXUIElement] = []
     private(set) var transcriptContent: AXUIElement?
     private(set) var column: AXUIElement?
+    private var hasHermesTurnColumn = false
     private var header: AXUIElement?
     private var footer: AXUIElement?
     private var remainingNodes = 12_000
@@ -586,11 +701,15 @@ private final class Capture {
               CFEqual(current, window), window.value("AXMinimized") as? Bool != true,
               let frame = window.frame, let regionFrame = region?.frame else { return nil }
         var clipped = regionFrame.intersection(frame)
-        if let neighbor = rightNeighbor?.frame {
-            clipped = Antigravity.clip(clipped, before: neighbor)
+        for neighbor in neighbors {
+            guard let box = neighbor.frame else { continue }
+            clipped = host.isHermes ? Hermes.clip(clipped, before: box)
+                                    : Antigravity.clip(clipped, before: box)
         }
         if let top = header?.frame, top.intersects(clipped) {
             clipped = clipped.divided(atDistance: top.maxY - clipped.minY, from: .minYEdge).remainder
+        } else if host.isHermes {
+            clipped = Hermes.clipTitlebar(clipped, in: frame)
         }
         if let bottom = footer?.frame, bottom.intersects(clipped) {
             clipped = clipped.divided(atDistance: clipped.maxY - bottom.minY, from: .maxYEdge).remainder
@@ -644,6 +763,7 @@ private final class Capture {
     func discover() throws -> [ChatPane: Scan] {
         if host == .chatGPT { return try chatGPTPanes() }
         if host == .antigravity { return try antigravityPanes() }
+        if host.isHermes { return try hermesPanes() }
         guard let node = try read(window, depth: 0, inThread: false, inFooter: false) else {
             throw ChatAccessError.busy
         }
@@ -673,7 +793,7 @@ private final class Capture {
                 let pane = Capture(windowOf: self, region: element, pane: id)
                 if let root = try pane.read(element, depth: depth, inThread: true, inFooter: false) {
                     let transcript = Transcript(root, pane: id)
-                    pane.chatGPTPassages = transcript.passages
+                    pane.orderedPassages = transcript.passages
                     panes[id] = Scan(capture: pane, transcript: transcript)
                 }
                 return
@@ -734,13 +854,14 @@ private final class Capture {
         var node = info
         let role = node.role
         if host == .antigravity && Antigravity.excluded(node) { return nil }
-        if node.subrole == "AXLandmarkBanner" { header = element }
+        if host.isHermes && Hermes.excluded(node) { return nil }
+        if host == .chatGPT || host == .legacyChatGPT, node.subrole == "AXLandmarkBanner" { header = element }
         if node.isEditor { editors.append(element) }
         guard !node.excluded else { return nil }
-        if host == .chatGPT, inThread, node.role == "AXWebArea" { return nil }
+        if (host == .chatGPT || host.isHermes), inThread, node.role == "AXWebArea" { return nil }
         let nativeScroll = legacy && !inThread && role == "AXScrollArea"
         let active = inThread || nativeScroll
-        if active, host != .antigravity, node.isFooter { footer = element }
+        if active, host == .chatGPT || host == .legacyChatGPT, node.isFooter { footer = element }
         // The inner flex column excludes side padding and spans both speakers.
         // Keep its AX reference so resizing or moving ChatGPT takes effect on
         // the next position sample without waiting for another tree walk.
@@ -753,13 +874,23 @@ private final class Capture {
         if active, node.classes.contains("electron:transcript-description-color") {
             column = element
         }
+        if active, host.isHermes {
+            if Hermes.isMessageGroup(node) || Hermes.isTurnPair(node) {
+                column = element
+                hasHermesTurnColumn = true
+            } else if !hasHermesTurnColumn && Hermes.isAssistantMarkdown(node) {
+                column = element
+            }
+        }
         if node.suppliesText(hasChildren: !children.isEmpty) {
             guard active, !inFooter,
-                  let source = Source(element, useMarker: node.isLink, clamped: clamped) else { return nil }
+                  let source = Source(element, useMarker: node.isLink || node.isUserBubbleControl,
+                                      clamped: clamped,
+                                      insets: host.isHermes ? Hermes.bubbleInsets(for: node) : NSEdgeInsets()) else { return nil }
             node.text = source.text
             sources[node.id] = source
-        } else if node.isControl && !node.isLink {
-            guard host != .antigravity, active, role == "AXButton" else { return nil }
+        } else if node.isControl && !node.isLink && !node.isUserBubbleControl {
+            guard host == .chatGPT || host == .legacyChatGPT, active, role == "AXButton" else { return nil }
             node.text = element.value("AXTitle") as? String ?? ""
         } else if role == "AXListMarker" {
             guard active, !inFooter else { return nil }
@@ -772,7 +903,9 @@ private final class Capture {
                 })
             }
             if active, legacy, role == "AXGroup" { node.text = element.value("AXDescription") as? String ?? "" }
-            let clamp = clamped || host == .chatGPT && node.classes.contains { $0.hasPrefix("line-clamp-") }
+            let clamp = clamped
+                || host == .chatGPT && node.classes.contains { $0.hasPrefix("line-clamp-") }
+                || host.isHermes && node.classes.contains("sticky-human-clamp")
             for child in children {
                 if let item = try read(child, depth: depth + 1, inThread: active,
                                        inFooter: inFooter || node.isFooter, clamped: clamp) {
@@ -852,9 +985,148 @@ private extension Capture {
         }
         columns.sort { $0.x < $1.x }
         for (left, right) in zip(columns, columns.dropFirst()) {
-            left.capture.rightNeighbor = right.capture.region
+            left.capture.neighbors = [right.capture.region].compactMap { $0 }
         }
         return panes
+    }
+
+    /// Discover visible Hermes chat and group-chat panes using metadata only.
+    /// Hidden tabs (`invisible`) stay excluded. Each surface owns its scroll
+    /// container, focus ancestor and composer (for editor exclusion, clipping
+    /// and streaming Stop detection).
+    func hermesPanes() throws -> [ChatPane: Scan] {
+        struct Candidate {
+            let kind: Hermes.Kind
+            let container: AXUIElement
+            var viewport: (id: String, element: AXUIElement)?
+            var column: AXUIElement?
+            var composer: AXUIElement?
+            var footer: AXUIElement?
+        }
+        var candidates = [Candidate]()
+        func locate(_ element: AXUIElement, depth: Int, pane: Int?, inWebArea: Bool) throws {
+            guard let (node, children) = try metadata(element, depth: depth),
+                  !node.excluded, !node.isControl, !node.isLink,
+                  node.classes.isDisjoint(with: ["hidden", "invisible"]),
+                  node.role != "AXWebArea" || !inWebArea else { return }
+            let web = inWebArea || node.role == "AXWebArea"
+            var index = pane
+            if web {
+                if Hermes.isChatSurface(node) {
+                    index = candidates.count
+                    candidates.append(Candidate(kind: .chat, container: element))
+                } else if index.map({ candidates[$0].kind == .room }) ?? true, Hermes.isRoomSurface(node) {
+                    index = candidates.count
+                    candidates.append(Candidate(kind: .room, container: element))
+                }
+            }
+            if let index {
+                if let kind = Hermes.viewportKind(node), candidates[index].kind == kind {
+                    if let content = try hermesContent(in: children, kind: kind, depth: depth + 1) {
+                        candidates[index].viewport = (node.id, element)
+                        candidates[index].column = content
+                    }
+                    return
+                }
+                if candidates[index].kind == .chat, Hermes.isComposerDock(node) {
+                    candidates[index].composer = element
+                    if Hermes.isDockedComposer(node) {
+                        candidates[index].footer = try hermesComposerRoot(in: element, node: node,
+                                                                          children: children, depth: depth,
+                                                                          remaining: 6) ?? element
+                    }
+                    return
+                }
+            }
+            for child in children { try locate(child, depth: depth + 1, pane: index, inWebArea: web) }
+        }
+
+        try locate(window, depth: 0, pane: nil, inWebArea: false)
+        guard let frame = window.frame else { throw ChatAccessError.noWindow }
+        var visible: [(area: CGRect, candidate: Candidate)] = []
+        for candidate in candidates {
+            guard let viewport = candidate.viewport, let area = viewport.element.frame,
+                  area.width > 1, area.height > 1, frame.intersects(area) else { continue }
+            visible.append((area, candidate))
+        }
+        visible.sort {
+            abs($0.area.minX - $1.area.minX) > 1 ? $0.area.minX < $1.area.minX : $0.area.minY < $1.area.minY
+        }
+        var panes = [ChatPane: Scan]()
+        var ordered: [(area: CGRect, capture: Capture)] = []
+        for (index, item) in visible.enumerated() {
+            let candidate = item.candidate
+            guard let viewport = candidate.viewport else { continue }
+            let id: ChatPane = index == 0 ? .main : .side(viewport.id)
+            let pane = Capture(windowOf: self, region: viewport.element, pane: id)
+            pane.container = candidate.container
+            pane.column = candidate.column
+            pane.footer = candidate.footer
+            let streaming: Bool
+            if let composer = candidate.composer {
+                streaming = try pane.inspectHermesComposer(composer, depth: 0)
+            } else if candidate.kind == .room {
+                streaming = try pane.inspectHermesComposer(candidate.container, depth: 0, skip: viewport.element)
+            } else {
+                streaming = false
+            }
+            guard let root = try pane.read(viewport.element, depth: 0, inThread: true, inFooter: false) else {
+                throw ChatAccessError.busy
+            }
+            let parsed = Hermes.transcript(in: root, streaming: streaming, pane: id)
+            pane.orderedPassages = parsed.transcript.passages
+            pane.stickyMessageIDs = parsed.stickyIDs
+            panes[id] = Scan(capture: pane, transcript: parsed.transcript)
+            ordered.append((item.area, pane))
+        }
+        for (index, item) in ordered.enumerated() {
+            item.capture.neighbors = ordered[(index + 1)...].compactMap { $0.capture.region }
+        }
+        return panes
+    }
+
+    private func hermesContent(in children: [AXUIElement], kind: Hermes.Kind, depth: Int) throws -> AXUIElement? {
+        for child in children {
+            guard let (node, _) = try metadata(child, depth: depth) else { continue }
+            let matches = kind == .chat ? Hermes.isThreadContent(node) : Hermes.isRoomColumn(node)
+            if matches { return child }
+        }
+        return nil
+    }
+
+    private func hermesComposerRoot(in element: AXUIElement, node: Node, children: [AXUIElement],
+                                    depth: Int, remaining: Int) throws -> AXUIElement? {
+        if Hermes.isComposerRoot(node) { return element }
+        guard remaining > 0 else { return nil }
+        for child in children {
+            guard let (info, grandchildren) = try metadata(child, depth: depth + 1),
+                  info.classes.isDisjoint(with: ["hidden", "invisible"]) else { continue }
+            if let found = try hermesComposerRoot(in: child, node: info, children: grandchildren,
+                                                  depth: depth + 1, remaining: remaining - 1) {
+                return found
+            }
+        }
+        return nil
+    }
+
+    private func inspectHermesComposer(_ element: AXUIElement, depth: Int,
+                                       skip: AXUIElement? = nil) throws -> Bool {
+        if let skip, CFEqual(element, skip) { return false }
+        guard let (node, children) = try metadata(element, depth: depth) else { return false }
+        guard node.classes.isDisjoint(with: ["hidden", "invisible"]) else { return false }
+        if node.isEditor { editors.append(element); return false }
+        if node.role == "AXButton" {
+            if node.classes.contains("portal-composer-stop") { return true }
+            return ["AXDescription", "AXTitle"].contains {
+                Hermes.isStopButton(element.value($0) as? String ?? "")
+            }
+        }
+        guard node.role == "AXGroup" || node.role == "AXForm" || node.role == "AXToolbar" else { return false }
+        var streaming = false
+        for child in children where try inspectHermesComposer(child, depth: depth + 1, skip: skip) {
+            streaming = true
+        }
+        return streaming
     }
 
     /// The composer lives outside the scroll view. Keep only its editor

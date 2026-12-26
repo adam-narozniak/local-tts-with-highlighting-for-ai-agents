@@ -2,8 +2,9 @@
 
 ## From chat to audio
 
-1. **ChatGPTAccess** accepts exactly `com.openai.codex`, `com.openai.chat`
-   and `com.google.antigravity`. Each `ChatTarget` combines the app identity
+1. **ChatGPTAccess** accepts exactly `com.openai.codex`, `com.openai.chat`,
+   `com.google.antigravity`, `com.nousresearch.hermes-bundled` and
+   `com.nousresearch.hermes`. Each `ChatTarget` combines the app identity
    with its process ID. A change of target discards old captures, pending
    requests, cursor tracking, overlays and playback before discovery begins.
    A separate discovery actor walks the Accessibility tree and hands each
@@ -61,6 +62,62 @@
    The optional `livePlainTextWordTargets` test starts from visible spoken
    words and checks each center against the seek result. This catches
    misses that sampling only successful pointer hits would hide.
+
+   In Hermes Agent, discovery walks metadata inside the root web area to
+   locate each visible chat surface (`bg-(--ui-chat-surface-background)` with
+   `isolate` and `flex-col`) or group chat room surface, skipping hidden and
+   `invisible` tabs. Each 1-on-1 chat surface pairs its `aui_thread-viewport`
+   scroll container (validated by its `max-w-(--composer-width)` `min-h-full`
+   content column) with its local composer dock. The composer supplies editor
+   handles for selection exclusion, streaming Stop button detection (both
+   Portal `portal-composer-stop` and Classic `"Stop"`), and—when docked
+   rather than popped out as `fixed`—the bottom clipping boundary at
+   `group/composer` so highlights and Follow stay above the composer while
+   preserving Portal mode's fade margin. In frameless Portal windows where
+   the viewport starts at the window's top edge behind an `aria-hidden`
+   titlebar scrim, `Hermes.clipTitlebar` reserves the standard 46-point
+   header band so highlights stay below the titlebar and the transport bar
+   remains inside the window. Adjacent split-view panes clip any shared
+   Chromium-rounded horizontal or vertical border pixel to the later pane.
+
+   Hermes message groups contain turn pairs (`composer-human-ai-pair-container`)
+   and standalone assistant turns, though Chromium prunes intermediate wrappers
+   (`aui_message-group`, `aui_response-group`, `aui_assistant-message-root`,
+   `aui_assistant-message-content` and `space-y-4`) in the live Accessibility
+   tree and flattens offscreen `[content-visibility:auto]` turns directly under
+   `aui_thread-content`. `Hermes` therefore keys user turns by their
+   `composer-human-message` node ID and spoken assistant turns by each
+   `aui-md` block's node ID so identities remain stable across virtualization.
+   Desktop 1-on-1 user prompts render `composer-human-message` as an
+   `AXButton` with `aria-label="Edit message"`. `Capture` and `Transcript`
+   descend into its text children when exposed (or read its text marker range
+   when Chromium flattens the button to a leaf), never using `AXTitle`, reserve
+   its clicks for the host editor, strip its border and pill padding before
+   projecting word highlights, and clamp highlights to `sticky-human-clamp`
+   when collapsed. Assistant turns collect spoken `aui-md` blocks, unwrapping
+   Streamdown's `space-y-4` container when present while keeping `group/code`,
+   `aui-shiki`, `shiki` and user `font-mono`+`whitespace-pre-wrap` fences as
+   code blocks and `aui-prose-fence` as prose. Thinking disclosures
+   (`group/disclosure-row` and muted `aui-md` scratchpads with
+   `text-muted-foreground/85`, while preserving ordinary blockquotes), tool
+   groups (`gap-(--tool-row-gap)`), tool rows (`group/tool-block`), error
+   cards, status indicators, timestamps (`AXTimeGroup` and scaffold meta),
+   branch pickers, hover action bars (`in-data-response-hover:opacity-100`),
+   edit composers and KaTeX MathML stay excluded. Group chat rooms
+   (`AXApplicationLog` with `data-room-transcript-column`) extract user and
+   member messages whether `group/room-message` is preserved or flattened,
+   without speaker metadata rows or room controls.
+
+   Because Hermes pins the active user prompt with `position: sticky` by
+   default, pinned user turn IDs are tracked separately from monotonic
+   non-sticky rows. `PaneReader` runs `ScrollingButtons` and binary-search
+   windowing over non-sticky turns, walks back to the preceding sticky turn
+   that owns the visible turn pair, drops any assistant Play button that would
+   collide within 36 points of a pinned prompt button, clips assistant
+   highlights and hit targets against the floating sticky bubble so neither
+   paints or seeks through the pinned prompt, and excludes sticky IDs from
+   `ScrollAlignment`'s wheel-motion reference so a stationary pinned prompt
+   never freezes motion prediction for scrolling replies.
 2. **ReaderCore** builds a reading from contiguous source slices. It
    supplies both directions of the mapping between the spoken text and
    the source message. Only included ranges can be used to seek. All text
@@ -196,7 +253,8 @@ Refresh the column at rest, on a new snapshot, after the buffer runs out
 or when the viewport, margin or reference glyph changes shape. If a
 range is missing, use the ordinary frame-based layout. Only a ChatGPT
 side tab may use the last glyph of a clipped reply as a fallback. Both
-Antigravity panes keep Play on the opening line throughout scrolling.
+Antigravity and Hermes Agent panes keep Play on the opening line throughout
+scrolling.
 Keeping this decision independent of the divider geometry removes a
 coordination obligation (dependency) and reduces the context burden
 (cognitive load) of changing the layout. A clipped one-point frame alone
@@ -482,7 +540,7 @@ desktop UI changes. The shared source map reduces information opacity
 ## Data handling
 
 Accessibility is a broad macOS permission. The app directs its reading
-queries to the selected ChatGPT or Antigravity process. It checks focus to decide when to
+queries to the selected ChatGPT, Antigravity or Hermes Agent process. It checks focus to decide when to
 show controls. The scroll monitor checks positions and motion in the
 conversation area while that chat is active. It stores no event history.
 During an active or paused reading, the app observes left

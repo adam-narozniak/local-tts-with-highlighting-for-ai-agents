@@ -352,7 +352,7 @@ final class AppModel {
     func read(_ source: Source) {
         guard trusted else { showMenu?(); return }
         guard let target = ChatTarget.forCommand(previous: reader?.target) else {
-            report("Bring a ChatGPT or Antigravity conversation to the front.")
+            report("Bring a ChatGPT, Antigravity or Hermes Agent conversation to the front.")
             return
         }
         let reader = select(target)

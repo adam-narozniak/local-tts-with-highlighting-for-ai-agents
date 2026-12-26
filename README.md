@@ -4,7 +4,7 @@
 
 Listen to offline local speech with synchronized sentence and word
 highlighting directly inside supported AI agent desktop apps—currently
-ChatGPT (Codex) and Antigravity on macOS. Local TTS adds Play beside
+ChatGPT (Codex), Antigravity and Hermes Agent on macOS. Local TTS adds Play beside
 messages, highlights each sentence and word, and shows controls over the
 chat header. Click the waveform in the menu bar for reading commands,
 Settings and Quit. There is no separate reader window.
@@ -28,7 +28,7 @@ Use an Apple silicon Mac with macOS 15 or later.
 - **From source**: See [Build and install](#build-and-install) below.
 
 Launch **Local TTS** from your Applications folder and open a conversation in
-ChatGPT or Antigravity.
+ChatGPT, Antigravity or Hermes Agent.
 
 1. Click the waveform in the menu bar. If prompted, choose **Open Accessibility
    Settings** and enable **Local TTS**. If it is missing, click **+**, press
@@ -51,8 +51,9 @@ ChatGPT or Antigravity.
    Dragging still selects text. The reader speaks visible link labels and
    leaves clicks on links to the chat app.
 
-In ChatGPT and Antigravity you can read the main chat and a visible side
-chat. Click Play in either pane, even when the other pane has keyboard focus.
+In ChatGPT, Antigravity and Hermes Agent you can read the main chat and a
+visible side or split-view chat. Click Play in either pane, even when the other
+pane has keyboard focus.
 Only one reading plays at a time. Highlights, the player, click-to-seek and
 Follow stay in the pane you chose. Closing a side chat stops its reading
 and leaves a main-chat reading alone. **Read latest reply** and **Read
@@ -60,9 +61,9 @@ conversation** use the focused pane, falling back to the main chat when
 focus is unclear. **Read selection** uses the pane containing the selection.
 
 Play sits beside the first line of each message, in one column per pane
-for both speakers. In Antigravity, Play scrolls out of view with that
-line in both the main chat and the side chat. Scroll back to the opening
-or use **Read latest reply** from the waveform menu. In a ChatGPT side
+for both speakers. In Antigravity and Hermes Agent, Play scrolls out of view
+with that line in both the main chat and split-view panes. Scroll back to the
+opening or use **Read latest reply** from the waveform menu. In a ChatGPT side
 chat, Play can also appear beside the last line when the opening is above
 the viewport. It still reads from the beginning. In a regular window the
 28-point circle has a 36-point click target. In a narrow chat the button
@@ -121,16 +122,16 @@ Open **Settings…** from the waveform menu. Changes are saved on this Mac.
   automatically** at any time, or opt in to **Download updates automatically**.
   Speech generation always runs 100% offline on this Mac.
 
-Both apps share your settings. When you switch between ChatGPT and
-Antigravity, the previous reading stops and the controls move to the
-new chat. Switching to another kind of app hides the overlays while
+All supported apps share your settings. When you switch between ChatGPT,
+Antigravity and Hermes Agent, the previous reading stops and the controls move
+to the new chat. Switching to another kind of app hides the overlays while
 audio continues. The waveform menu remembers the last chat app.
 
 Speech generation works offline after installation (and turning off automatic
 update checks in **Settings → About** disables all network requests). Enabled
-shortcuts are registered while either chat app is frontmost or a reading is
-active. If another app owns a shortcut, change the assignment. Quit from the
-waveform menu to remove all controls.
+shortcuts are registered while a supported chat app is frontmost or a reading
+is active. If another app owns a shortcut, change the assignment. Quit from
+the waveform menu to remove all controls.
 
 ## Scope and limitations
 
@@ -148,9 +149,21 @@ are excluded. The code setting applies to code blocks exposed as message text.
 In ChatGPT, Local TTS reads the visible captions of inline file links, including
 multiple files on one line. Clicking a caption still opens it in ChatGPT.
 
-Local TTS requests detailed text layout from both apps using your existing
-Accessibility permission. The first highlights can take a couple of seconds
-to appear while the chat prepares the word positions. Local TTS keeps
+In Hermes Agent, Local TTS reads both 1-on-1 conversations (including split-view
+panes and Classic or Portal layouts) and multi-agent group chat rooms. Thinking
+disclosures, tool call groups and outputs, error cards, status indicators,
+timestamps, branch pickers, action buttons, composer drafts, hidden tabs,
+embedded web views and MathML markup are excluded. Markdown code blocks and user
+code fences follow the **Code blocks** setting, while prose fences are read as
+prose. When Hermes pins the current user prompt at the top of the viewport, Play
+tracks the pinned prompt separately from scrolling replies and hides any
+assistant button that would collide with it. Clicking an editable user prompt
+still opens Hermes's inline editor; use Play beside the prompt to read it
+without entering edit mode.
+
+Local TTS requests detailed text layout from supported Electron apps using your
+existing Accessibility permission. The first highlights can take a couple of
+seconds to appear while the chat prepares the word positions. Local TTS keeps
 the request active across app switches. Quitting Local TTS restores the
 previous setting if Local TTS enabled it.
 
@@ -174,11 +187,12 @@ visible, Follow can reveal it by scrolling to a nearby line. At the end
 of a reply it can use the opening of the next message in the same pane
 to bring the current word into view. This does not start reading the next
 message. The header strip may overlap a long title.
-Changes to either app’s interface or language can affect discovery.
+Changes to any supported app’s interface or language can affect discovery.
 
-Tested with ChatGPT 26.1215.40051 and Antigravity 2.42.0 on macOS 26.6.2.
-Older ChatGPT versions with explicit accessible speaker labels have fixture coverage
-only. Browser tabs and other apps are outside the scope of this reader.
+Tested with ChatGPT 26.1215.40051, Antigravity 2.42.0 and Hermes Agent 1.1.0 on
+macOS 26.6.2. Older ChatGPT versions with explicit accessible speaker labels have
+fixture coverage only. Browser tabs and other apps are outside the scope of this
+reader.
 
 ## Build and install
 
@@ -261,8 +275,10 @@ and Homebrew Cask formula, see [docs/release.md](docs/release.md) and run
   all three button sizes and releases outside the target. It uses an
   offscreen panel.
 - `LOCAL_TTS_LIVE_TEST=1 scripts/test.sh` adds a read-only test with a
-  visible message in the frontmost supported chat. To target Antigravity
-  directly, set `LOCAL_TTS_LIVE_APP=com.google.antigravity` as well.
+  visible message in the frontmost supported chat. To target a specific app
+  directly, set `LOCAL_TTS_LIVE_APP=com.google.antigravity` or
+  `LOCAL_TTS_LIVE_APP=com.nousresearch.hermes-bundled` (or
+  `com.nousresearch.hermes` for unbundled builds) as well.
   The test runner needs Accessibility. It checks
   word and sentence alignment and the shared Play margin using the same
   position queries as scrolling. It leaves the chat and selection in place.
@@ -279,17 +295,19 @@ and Homebrew Cask formula, see [docs/release.md](docs/release.md) and run
   modes scroll the selected pane through its second-to-last assistant
   reply. Choose a long reply followed by a short exchange and leave
   the last two replies loaded. For the side check, open one side chat.
-- To check side chats, open a populated side tab and leave a Play target
-  visible in each pane. Run
+- To check side chats, open a populated side tab or split pane and leave a Play
+  target visible in each pane. Run
   `LOCAL_TTS_LIVE_APP=com.google.antigravity LOCAL_TTS_LIVE_SIDE_CHAT=1 swift test --filter liveSideChat`.
-  For ChatGPT use `LOCAL_TTS_LIVE_APP=com.openai.codex`.
+  For ChatGPT use `LOCAL_TTS_LIVE_APP=com.openai.codex`; for Hermes Agent use
+  `LOCAL_TTS_LIVE_APP=com.nousresearch.hermes-bundled`.
   This checks pane identity across two scans, separate button columns,
   button hit areas and rejection of clicks in the other pane.
 - To check that Play leaves with the opening line, run
-  `swift test --filter antigravityPlayScrollsOut`. For a live check, leave
-  the last line of a long reply visible in each Antigravity pane with its
-  opening scrolled off the top. Run
-  `LOCAL_TTS_LIVE_APP=com.google.antigravity LOCAL_TTS_LIVE_CLIPPED=1 swift test --filter liveAntigravityClippedReplies`.
+  `swift test --filter 'antigravityPlayScrollsOut|hermesPlayScrollsOut'`. For a
+  live check, leave the last line of a long reply visible in each Antigravity or
+  Hermes pane with its opening scrolled off the top. Run
+  `LOCAL_TTS_LIVE_APP=com.google.antigravity LOCAL_TTS_LIVE_CLIPPED=1 swift test --filter liveAntigravityClippedReplies`
+  (or set `LOCAL_TTS_LIVE_APP=com.nousresearch.hermes-bundled` for Hermes Agent).
 - For a stricter check, show a stationary prompt and reply with wrapped
   lines, bold text and links. Run
   `LOCAL_TTS_LIVE_WORDS=1 swift test --filter livePlainTextWordTargets`.
@@ -298,7 +316,7 @@ and Homebrew Cask formula, see [docs/release.md](docs/release.md) and run
   the correct word. Link words must leave the click to the host app.
   The same `LOCAL_TTS_LIVE_APP` option applies.
 - `scripts/preview.sh` renders the controls, settings, synthetic exchanges
-  and side chats in both apps, the pointing hand, a wrapped
+  and side chats across supported apps, the pointing hand, a wrapped
   bullet, a numbered list and inline formatting under `output/` without capturing the screen.
 - `LOCAL_TTS_MENU_PREVIEW=1 scripts/preview.sh` also briefly opens a test
   status item and captures only its own native menu in `output/Menu.png`

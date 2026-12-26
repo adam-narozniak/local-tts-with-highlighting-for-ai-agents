@@ -5,6 +5,10 @@ public enum ChatApp: String, CaseIterable, Sendable {
     case chatGPT = "com.openai.codex"
     case legacyChatGPT = "com.openai.chat"
     case antigravity = "com.google.antigravity"
+    case hermes = "com.nousresearch.hermes-bundled"
+    case hermesDesktop = "com.nousresearch.hermes"
+
+    var isHermes: Bool { self == .hermes || self == .hermesDesktop }
 }
 
 /// Pin discovery, layout and commands to the same process, even if a scan

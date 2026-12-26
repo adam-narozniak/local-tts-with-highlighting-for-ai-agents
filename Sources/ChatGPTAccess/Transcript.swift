@@ -315,9 +315,17 @@ struct Node {
         }
     }
 
-    /// Prefer the original text leaves when a link exposes its children.
+    /// Hermes wraps editable user prompts in a button whose accessible label is
+    /// "Edit message". Descend into its visible text leaves (or read its text
+    /// marker range when flattened) without ever using AXTitle.
+    var isUserBubbleControl: Bool {
+        role == "AXButton" && classes.contains("composer-human-message")
+            && !classes.contains("ui-prompt-input__container")
+    }
+
+    /// Prefer the original text leaves when a link or user bubble button exposes its children.
     func suppliesText(hasChildren: Bool) -> Bool {
-        role == "AXStaticText" || isLink && !hasChildren
+        role == "AXStaticText" || (isLink || isUserBubbleControl) && !hasChildren
     }
 
     /// The attachment placeholder can accompany a file caption or stand alone.
@@ -379,7 +387,9 @@ struct Node {
             return lower.hasPrefix("codeblock") || lower.hasPrefix("code-block") || lower.hasPrefix("codecontent-")
                 || lower == "hljs" || lower == "md-code-block" || lower == "md-pre"
                 || lower == "cm-content" || lower.hasPrefix("pre-")
-        } || subrole == "AXCodeStyleGroup" && (text.contains("\n") || children.contains { $0.text.contains("\n") })
+                || lower == "group/code" || lower == "aui-shiki" || lower == "shiki"
+        } || classes.isSuperset(of: ["font-mono", "whitespace-pre-wrap", "leading-snug"])
+          || subrole == "AXCodeStyleGroup" && (text.contains("\n") || children.contains { $0.text.contains("\n") })
     }
 
     // Offscreen, ChatGPT can drop the ActionBar group and expose its
@@ -394,6 +404,9 @@ struct Node {
 
     var isParagraph: Bool {
         role == "AXHeading" || role == "AXCell" || role == "AXListItem" || isCodeBlock
+            || classes.isSuperset(of: ["wrap-anywhere", "leading-(--dt-line-height)"])
+                && !classes.contains("aui-md") && !classes.contains("text-pretty")
+            || classes.isSuperset(of: ["whitespace-pre-line", "block"])
             || classes.contains {
                 $0.hasPrefix("Paragraph-") || $0.hasPrefix("ListItem-") || $0 == "cm-line" || $0 == "whitespace-pre-wrap" && subrole != "AXCodeStyleGroup"
             }
@@ -585,12 +598,13 @@ struct Transcript {
         var content: [Node] = []
     }
 
-    init(turns: [Blocks], streaming: Bool, pane: ChatPane = .main) {
+    init(turns: [Blocks], streaming: Bool, pane: ChatPane = .main, excluding: (Node) -> Bool = { _ in false }) {
         self.pane = pane
         for blocks in turns {
             turn = Turn(id: blocks.id, role: blocks.role)
             for block in blocks.content {
-                visit(block, paragraph: block.id, codeBlock: block.subrole == "AXCodeStyleGroup" ? block.id : nil)
+                visit(block, paragraph: block.id, codeBlock: block.subrole == "AXCodeStyleGroup" ? block.id : nil,
+                      excluding: excluding)
             }
             finish()
         }
@@ -606,13 +620,17 @@ struct Transcript {
     }
 
     private mutating func visit(_ node: Node, paragraph: String? = nil, codeBlock: String? = nil,
-                                inFooter: Bool = false, inLink: Bool = false) {
-        guard !node.excluded else { return }
+                                inFooter: Bool = false, inLink: Bool = false,
+                                excluding: (Node) -> Bool = { _ in false }) {
+        guard !node.excluded, !excluding(node) else { return }
         if node.suppliesText(hasChildren: !node.children.isEmpty) {
-            if !inFooter { turn?.append(node, paragraph: paragraph ?? node.id, codeBlock: codeBlock, link: inLink || node.isLink) }
+            if !inFooter {
+                turn?.append(node, paragraph: paragraph ?? node.id, codeBlock: codeBlock,
+                             link: inLink || node.isLink || node.isUserBubbleControl)
+            }
             return
         }
-        if node.isControl && !node.isLink {
+        if node.isControl && !node.isLink && !node.isUserBubbleControl {
             let label = node.text.lowercased()
             if ["stop generating", "stop streaming", "stop response"].contains(label) || inFooter && label == "stop" {
                 isStreaming = true
@@ -626,7 +644,8 @@ struct Transcript {
             // Chromium exposes the same cells as rows, columns and headers.
             let rows = node.children.filter { $0.role == "AXRow" }
             if !rows.isEmpty {
-                visitTable(rows, headerIDs: node.columnHeaders, codeBlock: enclosingCode, inFooter: inFooter)
+                visitTable(rows, headerIDs: node.columnHeaders, codeBlock: enclosingCode, inFooter: inFooter,
+                           excluding: excluding)
                 return
             }
         }
@@ -645,12 +664,12 @@ struct Transcript {
                 finish()
                 turn = Turn(id: child.id, role: role)
                 if child.role == "AXGroup" {
-                    visit(child)
+                    visit(child, excluding: excluding)
                     finish()
                 }
             } else if !child.classes.contains("sr-only") {
                 visit(child, paragraph: paragraphID, codeBlock: enclosingCode, inFooter: inFooter || node.isFooter,
-                      inLink: inLink || node.isLink)
+                      inLink: inLink || node.isLink || node.isUserBubbleControl, excluding: excluding)
             }
         }
         // Empty items must not donate their marker to the following paragraph.
@@ -662,11 +681,12 @@ struct Transcript {
     /// Capture ranges as each cell enters the original message. Leave the text
     /// and runs unchanged so selection and hit-testing use the same offsets
     /// regardless of the table options chosen for a later playback.
-    private mutating func visitTable(_ rows: [Node], headerIDs: Set<String>, codeBlock: String?, inFooter: Bool) {
+    private mutating func visitTable(_ rows: [Node], headerIDs: Set<String>, codeBlock: String?, inFooter: Bool,
+                                     excluding: (Node) -> Bool = { _ in false }) {
         guard !inFooter, turn != nil else { return }
         guard rows.allSatisfy({ row in row.children.allSatisfy { $0.role == "AXCell" } }) else {
             // Unfamiliar layouts can still be read literally.
-            for row in rows { visit(row, codeBlock: codeBlock) }
+            for row in rows { visit(row, codeBlock: codeBlock, excluding: excluding) }
             return
         }
         var headers = [NSRange?]()
@@ -675,7 +695,7 @@ struct Transcript {
             var cells = [NSRange?]()
             for cell in row.children {
                 let start = turn?.runs.count ?? 0
-                visit(cell, codeBlock: codeBlock)
+                visit(cell, codeBlock: codeBlock, excluding: excluding)
                 guard let count = turn?.runs.count, start < count,
                       let first = turn?.runs[start], let last = turn?.runs.last else {
                     cells.append(nil)
