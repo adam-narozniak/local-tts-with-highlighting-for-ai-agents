@@ -613,6 +613,8 @@ struct Transcript {
         let id: String
         let role: ChatRole
         var content: [Node] = []
+        // Some hosts turn the whole prompt into an Edit control.
+        var ownsClicks = false
     }
 
     init(turns: [Blocks], streaming: Bool, pane: ChatPane = .main, excluding: (Node) -> Bool = { _ in false }) {
@@ -621,7 +623,7 @@ struct Transcript {
             turn = Turn(id: blocks.id, role: blocks.role)
             for block in blocks.content {
                 visit(block, paragraph: block.id, codeBlock: block.subrole == "AXCodeStyleGroup" ? block.id : nil,
-                      excluding: excluding)
+                      inLink: blocks.ownsClicks, excluding: excluding)
             }
             finish()
         }

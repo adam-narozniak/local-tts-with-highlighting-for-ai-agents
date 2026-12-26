@@ -37,7 +37,7 @@ import Testing
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["LOCAL_TTS_PREVIEW_DIR"] != nil))
 @MainActor func previewCursor() async throws {
-    try await renderAgentChat(.cursor, filename: "Cursor.png", title: "Cursor  /  Agent",
+    try await renderAgentChat(.cursor, filename: "Cursor.png", title: "Cursor",
                               background: NSColor(rgb: 0xfcfcfc), bubbleColor: NSColor(rgb: 0xf0f0ef))
 }
 

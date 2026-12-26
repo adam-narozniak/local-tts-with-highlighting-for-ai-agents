@@ -16,7 +16,7 @@ enum Cursor: WebChatParser {
     }
 
     private static func isPane(_ node: Node) -> Bool {
-        node.classes.contains("composer-bar") || node.classes.contains("quick-agent-conversation")
+        node.classes.contains("composer-bar")
     }
 
     private static func isTimeline(_ node: Node) -> Bool {
@@ -48,11 +48,15 @@ enum Cursor: WebChatParser {
 
     static func panes(in window: Node) -> [WebChatPane] {
         var result = [WebChatPane]()
-        var onboarding = false
+        var covered = false
         func visit(_ node: Node, inWeb: Bool) {
             let web = node.role == "AXWebArea"
             guard !web || !inWeb, !excluded(node), !node.isLink else { return }
-            if inWeb, node.classes.contains("onboarding-v2-welcome-button") { onboarding = true }
+            // Quick Chat floats over the workbench, with no margin for Play.
+            if inWeb, !node.classes.isDisjoint(with: ["onboarding-v2-welcome-button", "quick-agent-conversation"]) {
+                covered = true
+                return
+            }
             if inWeb, isPane(node) {
                 if let pane = pane(in: node) { result.append(pane) }
                 return
@@ -61,7 +65,7 @@ enum Cursor: WebChatParser {
             for child in node.children { visit(child, inWeb: inWeb || web) }
         }
         visit(window, inWeb: false)
-        return onboarding ? [] : result
+        return covered ? [] : result
     }
 
     private static func pane(in root: Node) -> WebChatPane? {
@@ -70,7 +74,7 @@ enum Cursor: WebChatParser {
         var active = false
         func visit(_ node: Node, send: Bool) {
             if node.isEditor {
-                if !node.classes.isDisjoint(with: ["aislash-editor-input", "quick-agent-popup-input-field"]) {
+                if node.classes.contains("aislash-editor-input") {
                     editors.append(node.id)
                 }
                 return
@@ -81,7 +85,11 @@ enum Cursor: WebChatParser {
             for child in node.children { visit(child, send: send || node.classes.contains("send-with-mode")) }
         }
         for child in root.children { visit(child, send: false) }
-        guard timelines.count == 1, let timeline = timelines.first else { return nil }
+        // An empty split still owns focus. Otherwise a command issued in
+        // New Chat would be sent to the only populated neighbor.
+        guard timelines.count == 1, let timeline = timelines.first else {
+            return WebChatPane(viewport: root.id, container: root.id, editors: editors)
+        }
         var pane = WebChatPane(viewport: timeline.id, container: root.id, column: timeline.id,
                                editors: editors, streaming: active)
         func collect(_ node: Node) {
@@ -99,6 +107,7 @@ enum Cursor: WebChatParser {
         guard !token.isEmpty else { return }
         var prompts = [Node](), reply = [Node]()
         var stop = false
+        var editsOnClick = false
         func visit(_ node: Node, prompt: String?) {
             if isStop(node) { stop = true; return }
             guard !excluded(node), !isRow(node), !isPane(node), !isTimeline(node), node.role != "AXWebArea" else { return }
@@ -117,14 +126,16 @@ enum Cursor: WebChatParser {
             }
             // Chromium can lift the table out of its section entirely.
             if isTable(node) { reply.append(node); return }
-            let bubble = node.classes.contains("composer-human-message") ? node.id : prompt
+            let human = node.classes.contains("composer-human-message")
+            if human && !node.classes.contains("unclickable") { editsOnClick = true }
+            let bubble = human ? node.id : prompt
             for child in node.children { visit(child, prompt: bubble) }
         }
         for child in row.children { visit(child, prompt: nil) }
         if !prompts.isEmpty {
             if stop { pane.streaming = true }
             if row.classes.contains("composer-sticky-human-message") { pane.stickyPrompts[row.id] = row.id }
-            pane.turns.append(.init(id: row.id, role: .user, content: prompts))
+            pane.turns.append(.init(id: row.id, role: .user, content: prompts, ownsClicks: editsOnClick))
         } else if !reply.isEmpty {
             pane.turns.append(.init(id: row.id, role: .assistant, content: reply))
         }
@@ -140,7 +151,9 @@ enum Cursor: WebChatParser {
 
     private static func normalize(_ node: Node) -> Node {
         var result = node
-        if node.classes.contains("markdown-link") { result = Node(id: node.id, role: "AXLink") }
+        if !node.classes.isDisjoint(with: ["markdown-link", "markdown-citation-link"]) {
+            result = Node(id: node.id, role: "AXLink")
+        }
         if !node.classes.isDisjoint(with: ["composer-message-codeblock", "composer-code-block-container", "composer-code-block-content",
                                           "markdown-block-code", "markdown-block-code-slash-edit"]) {
             result.classes.insert("code-block")

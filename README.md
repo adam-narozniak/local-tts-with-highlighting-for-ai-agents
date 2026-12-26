@@ -175,7 +175,9 @@ and draft are excluded.
 
 In Cursor, open a conversation in the Agent pane or editor. Local TTS
 uses the prompts and replies loaded in the chat. It skips editable inputs,
-tool panels, thinking and diffs. The sign-in screen hides the conversation.
+tool panels, thinking and diffs. Click a prompt to edit it in Cursor.
+Use its Play button for speech. Close floating Quick Chat to resume
+using the main conversation.
 
 In Antigravity, Local TTS recognizes the English speaker labels “You said”
 and “Agent said” in both conversations. It reads visible inline link

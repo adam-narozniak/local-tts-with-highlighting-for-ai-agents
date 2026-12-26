@@ -133,3 +133,25 @@ private func panes(_ nodes: [Node]) -> [WebChatPane] {
     let welcome = group("sign-in", ["onboarding-v2-welcome-button"], [text("label", "Log In")])
     #expect(panes([chat("main", [prompt("aa1234")]), welcome]).isEmpty)
 }
+
+@Test func cursorLeavesEditingAndCitationsToTheHost() throws {
+    let line = section("bb1234", 0, [
+        text("intro", "See "), group("citation", ["markdown-citation-link"], [text("caption", "[1]")])
+    ])
+    let pane = try #require(panes([chat("main", [prompt("aa1234"), reply("bb1234", [line])])]).first)
+    let result = Cursor.transcript(pane.turns, streaming: false)
+    #expect(result.passages.map(\.message.text) == ["How?", "See [1]"])
+    #expect(result.passages.flatMap(\.runs).filter(\.isLink).map(\.sourceID) == ["request-aa1234", "caption"])
+}
+
+@Test func cursorEmptySplitRetainsFocusAndQuickChatOccludesTheEditor() throws {
+    let old = chat("old", [prompt("aa1234")])
+    let input = Node(id: "draft", role: "AXTextArea", classes: ["aislash-editor-input"])
+    let empty = group("new", ["composer-bar", "editor", "empty"], [input])
+    let result = panes([old, empty])
+    #expect(result.count == 2)
+    let newChat = try #require(result.first { $0.container == "new" })
+    #expect(newChat.turns.isEmpty && newChat.editors == ["draft"])
+    let floating = group("float", ["quick-agent-conversation"], [chat("preview", [prompt("aa2345")])])
+    #expect(panes([old, floating]).isEmpty)
+}
