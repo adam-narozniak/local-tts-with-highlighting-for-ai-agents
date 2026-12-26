@@ -5,6 +5,10 @@ import Foundation
 enum Cursor: WebChatParser {
     static let activeActions: Set<String> = []
 
+    // Cursor 2.4 uses the codicon debug-stop glyph. Chromium may flatten
+    // the span into one piece of generated text with no DOM class.
+    static let stopGlyph = "\u{ead7}"
+
     static func isRow(_ node: Node) -> Bool { node.classes.contains("composer-rendered-message") }
     static func isStop(_ node: Node) -> Bool { node.classes.contains("stop-button") }
     static func usesIdentifier(_ node: Node) -> Bool {
@@ -26,6 +30,8 @@ enum Cursor: WebChatParser {
     static func identify(_ node: Node, labels: () -> [String]) -> WebChatElement {
         if node.isEditor { return .editor }
         if isStop(node) { return .body }
+        if node.classes.contains("send-with-mode") { return .controlIcon(stopGlyph) }
+        if node.classes.contains("anysphere-icon-button") { return .container }
         if excluded(node) { return .ignore }
         if isPane(node) { return .composer }
         if node.classes.contains("markdown-section") || node.classes.contains("aislash-editor-input-readonly")
@@ -42,7 +48,7 @@ enum Cursor: WebChatParser {
             "task-tool-call-content", "task-tool-call-expanded-content", "markdown-think", "think-content",
             "composer-create-plan-container", "composer-plan-markdown-container", "composer-summarization-message-text",
             "composer-diff-block", "composer-code-block-header", "anysphere-icon-button", "composer-pane-controls-feedback",
-            "katex", "sr-only", "hidden", "invisible"
+            "markdown-section-toolbar", "markdown-section-toolbar-internal", "katex", "sr-only", "hidden", "invisible"
         ]) || ["AXApplicationDialog", "AXAlertDialog", "AXDocumentMath"].contains(node.subrole)
     }
 
@@ -79,10 +85,12 @@ enum Cursor: WebChatParser {
                 }
                 return
             }
-            guard !isPane(node), !isRow(node), !excluded(node), node.role != "AXWebArea" else { return }
+            let button = send && node.classes.contains("anysphere-icon-button")
+            guard !isPane(node), !isRow(node), button || !excluded(node), node.role != "AXWebArea" else { return }
             if isTimeline(node) { timelines.append(node); return }
-            if send && node.classes.contains("codicon-debug-stop") { active = true }
-            for child in node.children { visit(child, send: send || node.classes.contains("send-with-mode")) }
+            let sendMode = node.classes.contains("send-with-mode")
+            if send && node.classes.contains("codicon-debug-stop") || sendMode && node.text == stopGlyph { active = true }
+            for child in node.children { visit(child, send: send || sendMode) }
         }
         for child in root.children { visit(child, send: false) }
         // An empty split still owns focus. Otherwise a command issued in
@@ -151,7 +159,10 @@ enum Cursor: WebChatParser {
 
     private static func normalize(_ node: Node) -> Node {
         var result = node
-        if !node.classes.isDisjoint(with: ["markdown-link", "markdown-citation-link"]) {
+        // Linked inline code replaces its markdown-link parent. Ordinary
+        // inline code is exposed as AXStaticText.
+        if node.role == "AXGroup",
+           !node.classes.isDisjoint(with: ["markdown-link", "markdown-citation-link", "markdown-inline-code"]) {
             result = Node(id: node.id, role: "AXLink")
         }
         if !node.classes.isDisjoint(with: ["composer-message-codeblock", "composer-code-block-container", "composer-code-block-content",

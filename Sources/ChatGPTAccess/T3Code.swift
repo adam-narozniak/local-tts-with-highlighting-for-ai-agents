@@ -168,16 +168,6 @@ enum T3Code: WebChatParser {
         node.classes.isSuperset(of: ["chat-markdown-codeblock-header", "sticky"])
     }
 
-    /// The pinned language header spans the code area. A partially covered
-    /// line can still contribute its visible lower portion.
-    static func clip(_ rect: CGRect, below header: CGRect) -> CGRect? {
-        guard rect.intersects(header) else { return rect }
-        let visible = rect.minY < header.minY
-            ? rect.divided(atDistance: header.minY - rect.minY, from: .minYEdge).slice
-            : rect.divided(atDistance: header.maxY - rect.minY, from: .minYEdge).remainder
-        return WordGeometry.visiblePart(of: rect, in: visible)
-    }
-
     private static func prompt(_ node: Node, into turn: inout Transcript.Blocks,
                                clips: inout [String: String], scroller: String? = nil) {
         guard !excluded(node), !node.isLink, !isSpeaker(node), node.role != "AXWebArea",

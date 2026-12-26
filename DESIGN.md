@@ -127,6 +127,8 @@
    table out of its section, group the header row separately and expose
    links as generic groups. The parser normalizes these before mapping
    the source offsets. A pinned prompt clips the reply beneath it.
+   To detect generation the reader checks the prompt Stop control
+   and the send button's icon, including the flattened Stop glyph.
    Cursor 2.4.21 rendered synthetic rows in an isolated profile under
    the welcome screen. Discovery suppresses covered chats. Separate
    Electron fixtures exercise the interactive geometry.

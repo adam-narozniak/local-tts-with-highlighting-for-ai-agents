@@ -155,3 +155,30 @@ private func panes(_ nodes: [Node]) -> [WebChatPane] {
     let floating = group("float", ["quick-agent-conversation"], [chat("preview", [prompt("aa2345")])])
     #expect(panes([old, floating]).isEmpty)
 }
+
+@Test func cursorScopesStopIconsToSendControlWithoutAPrompt() throws {
+    let stop = group("stop", ["anysphere-icon-button"], [group("icon", ["codicon-debug-stop"], [])])
+    var pane = chat("chat", [reply("bb1234", [section("bb1234", 0, [text("part", "Growing")])])])
+    pane.children.append(group("voice", ["voice-input"], [stop]))
+    #expect(panes([pane]).first?.streaming == false)
+    pane.children.append(group("send", ["send-with-mode"], [stop]))
+    #expect(panes([pane]).first?.streaming == true)
+    pane.children.removeLast()
+    pane.children.append(Node(id: "send", role: "AXGroup", classes: ["send-with-mode"], text: "\u{ead7}"))
+    let result = try #require(panes([pane]).first)
+    #expect(Cursor.transcript(result.turns, streaming: result.streaming).isStreaming)
+}
+
+@Test func cursorLeavesLinkedCodeInlineAndClipsPartialReplyLines() throws {
+    let line = section("bb1234", 0, [
+        text("intro", "Read "), group("link", ["markdown-inline-code"], [text("name", "File.swift")]),
+        text("period", "."), group("toolbar", ["markdown-section-toolbar"], [text("copy", "Copy")])
+    ])
+    let pane = try #require(panes([chat("main", [reply("bb1234", [line])])]).first)
+    let result = try #require(Cursor.transcript(pane.turns, streaming: false).passages.first)
+    #expect(result.message.text == "Read File.swift.")
+    #expect(result.runs.filter(\.isLink).map(\.sourceID) == ["name"])
+    let pinned = CGRect(x: 607, y: -810, width: 319, height: 34)
+    let glyph = CGRect(x: 627, y: -782, width: 50, height: 17)
+    #expect(WebChatPane.clip(glyph, below: pinned) == CGRect(x: 627, y: -776, width: 50, height: 11))
+}

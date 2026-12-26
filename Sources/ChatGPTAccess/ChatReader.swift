@@ -558,7 +558,7 @@ private final class Sample {
     func clipOutsideSticky(_ rects: [CGRect], for messageID: String) -> [CGRect] {
         var rects = rects
         for header in codeHeaders where !rects.isEmpty {
-            rects = rects.compactMap { T3Code.clip($0, below: header) }
+            rects = rects.compactMap { WebChatPane.clip($0, below: header) }
         }
         if !rects.isEmpty, let jump = capture.jumpControl?.frame {
             return rects.flatMap { OpenCode.visibleParts(of: $0, beside: jump) }
@@ -567,6 +567,9 @@ private final class Sample {
         guard !rects.isEmpty, !capture.stickyMessageIDs.isEmpty,
               !capture.stickyMessageIDs.contains(baseID),
               let sticky = stickyOccluder(for: baseID) else { return rects }
+        if !capture.stickyFrames.isEmpty {
+            return rects.compactMap { WebChatPane.clip($0, below: sticky) }
+        }
         return rects.compactMap { Hermes.clip($0, outside: sticky) }
     }
 
@@ -1097,6 +1100,13 @@ private extension Capture {
             case .body:
                 elements[node.id] = element
                 return node
+            case .controlIcon(let icon):
+                // Request the marker only on the identified send control,
+                // never on its parent, which includes the unsent draft.
+                if let range = element.parameter("AXTextMarkerRangeForUIElement", element),
+                   element.parameter("AXStringForTextMarkerRange", range) as? String == icon {
+                    node.text = icon
+                }
             case .speaker(let label): node.text = label
             case .composer: input = true
             case .container: break

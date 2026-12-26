@@ -5,6 +5,7 @@ import Foundation
 enum WebChatElement {
     case ignore, container, composer, editor, body
     case speaker(String)
+    case controlIcon(String)
 }
 
 protocol WebChatParser {
@@ -31,6 +32,16 @@ struct WebChatPane {
     var completedReplies = Set<String>()
     var turns = [Transcript.Blocks]()
     var clips = [String: String]()
+
+    /// The pinned header spans the entire content width. A partially covered
+    /// line can still contribute its visible lower portion.
+    static func clip(_ rect: CGRect, below header: CGRect) -> CGRect? {
+        guard rect.intersects(header) else { return rect }
+        let visible = rect.minY < header.minY
+            ? rect.divided(atDistance: header.minY - rect.minY, from: .minYEdge).slice
+            : rect.divided(atDistance: header.maxY - rect.minY, from: .minYEdge).remainder
+        return WordGeometry.visiblePart(of: rect, in: visible)
+    }
 
     // Keep consecutive inline runs together when Chromium omits the paragraph.
     // A bare AXCodeStyleGroup at the top level would otherwise start a fence.

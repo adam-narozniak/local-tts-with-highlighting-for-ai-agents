@@ -103,9 +103,9 @@ private func panes(_ nodes: [Node]) -> [WebChatPane] {
 @Test func t3CodeClipsCodeUnderThePinnedHeader() {
     let header = CGRect(x: 44, y: 80, width: 360, height: 32)
     let line = CGRect(x: 56, y: 90, width: 70, height: 18)
-    #expect(T3Code.clip(line, below: header) == nil)
-    #expect(T3Code.clip(line.offsetBy(dx: 0, dy: 12), below: header) == CGRect(x: 56, y: 112, width: 70, height: 8))
-    #expect(T3Code.clip(line, below: header.offsetBy(dx: 0, dy: -45)) == line)
+    #expect(WebChatPane.clip(line, below: header) == nil)
+    #expect(WebChatPane.clip(line.offsetBy(dx: 0, dy: 12), below: header) == CGRect(x: 56, y: 112, width: 70, height: 8))
+    #expect(WebChatPane.clip(line, below: header.offsetBy(dx: 0, dy: -45)) == line)
 }
 
 @Test func t3CodeEditingQueuedPromptKeepsStreamingLocal() throws {
