@@ -41,6 +41,12 @@ import Testing
                               background: NSColor(rgb: 0xfcfcfc), bubbleColor: NSColor(rgb: 0xf0f0ef))
 }
 
+@Test(.enabled(if: ProcessInfo.processInfo.environment["LOCAL_TTS_PREVIEW_DIR"] != nil))
+@MainActor func previewVSCode() async throws {
+    try await renderAgentChat(.vsCode, filename: "VSCode.png", title: "VS Code",
+                              bubbleColor: NSColor(rgb: 0xf0f3f6))
+}
+
 /// Render production overlays on the same synthetic exchange for each app.
 /// No host windows, selections or real conversations are captured.
 @MainActor private func renderAgentChat(_ app: ChatApp, filename: String, title: String = "",
@@ -49,10 +55,16 @@ import Testing
     _ = NSApplication.shared
     let path = try #require(ProcessInfo.processInfo.environment["LOCAL_TTS_PREVIEW_DIR"])
     let output = URL(fileURLWithPath: path, isDirectory: true).appending(path: filename)
-    let size = CGSize(width: app == .devin || app == .cursor ? 736 : 930, height: 310)
+    let width: CGFloat = switch app {
+    case .devin, .cursor: 736
+    case .vsCode: 786
+    default: 930
+    }
+    let size = CGSize(width: width, height: 310)
     let canvas = CGRect(origin: .zero, size: size)
-    let viewport = canvas.divided(atDistance: app == .cursor ? 72 : 56, from: .minYEdge).remainder
+    let viewport = canvas.divided(atDistance: app == .cursor || app == .vsCode ? 72 : 56, from: .minYEdge).remainder
     let column = switch app {
+    case .vsCode: VSCode.contentColumn(in: viewport)
     case .devin: Devin.contentColumn(in: viewport)
     case .cursor: Cursor.contentColumn(in: viewport)
     default: viewport.insetBy(dx: (viewport.width - 768) / 2, dy: 0)
@@ -220,4 +232,15 @@ import Testing
     let anchor = try #require(layout.anchor(for: line))
     let play = try #require(MessageButton.frame(for: anchor, in: area, allowNarrow: ChatApp.cursor.allowsNarrowButtons))
     #expect(!strip.intersects(play) && play.maxX < line.minX)
+}
+
+@Test @MainActor func vsCodeSidebarKeepsThePlayerAboveTheHistory() throws {
+    let area = CGRect(x: 1318, y: -890, width: 289, height: 654)
+    let strip = try #require(TransportLayout.frame(in: area, app: .vsCode))
+    #expect(strip.maxY <= area.minY && strip.minX >= area.minX && strip.maxX <= area.maxX)
+    let line = CGRect(x: 1342, y: -686, width: 249, height: 16)
+    let layout = MessageAnchors(viewport: area, column: VSCode.contentColumn(in: area))
+    let anchor = try #require(layout.anchor(for: line))
+    let play = try #require(MessageButton.frame(for: anchor, in: area, allowNarrow: ChatApp.vsCode.allowsNarrowButtons))
+    #expect(area.contains(play) && play.maxX < line.minX)
 }

@@ -133,6 +133,17 @@
    the welcome screen. Discovery suppresses covered chats. Separate
    Electron fixtures exercise the interactive geometry.
 
+   Visual Studio Code uses an `interactive-session` for each integrated
+   Chat view and editor. The reader matches request and response rows
+   with the corresponding item and reads only rendered Markdown. It
+   skips embedded editors. Virtual list slots change order, so the reader
+   sorts by Monaco row index and coalesces the pinned prompt with its
+   original. The response loading class drives streaming. The history
+   popup remains in Accessibility hit tests even when hidden. The reader
+   checks the rail's revealed state and reserves its handle for VS Code.
+   Tests used imported synthetic chat JSON and an offline development
+   participant in an isolated 1.148.0 profile. Neither is required at runtime.
+
    In Hermes Agent, discovery walks metadata inside the root web area to
    locate each visible chat surface (`bg-(--ui-chat-surface-background)` with
    `isolate` and `flex-col`) or group chat room surface, skipping hidden and

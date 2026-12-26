@@ -10,9 +10,16 @@ enum WebChatElement {
 
 protocol WebChatParser {
     static var activeActions: Set<String> { get }
+    static func usesIdentifier(_ node: Node) -> Bool
+    static func tracksButton(_ node: Node) -> Bool
     static func identify(_ node: Node, labels: () -> [String]) -> WebChatElement
     static func panes(in window: Node) -> [WebChatPane]
     static func transcript(_ turns: [Transcript.Blocks], streaming: Bool, pane: ChatPane) -> Transcript
+}
+
+extension WebChatParser {
+    static func usesIdentifier(_ node: Node) -> Bool { false }
+    static func tracksButton(_ node: Node) -> Bool { false }
 }
 
 /// A visible session can be the editor's chat, a tab, or one of several
@@ -23,6 +30,7 @@ struct WebChatPane {
     var column: String?
     var header: String?
     var jumpOverlay: String?
+    var timelineRail: String?
     var gutterControls = [String]()
     var topInset: CGFloat = 0
     var footer: String?

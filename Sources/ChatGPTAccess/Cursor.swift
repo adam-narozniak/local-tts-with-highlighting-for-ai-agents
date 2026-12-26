@@ -10,7 +10,7 @@ enum Cursor: WebChatParser {
     static let stopGlyph = "\u{ead7}"
 
     static func isRow(_ node: Node) -> Bool { node.classes.contains("composer-rendered-message") }
-    static func isStop(_ node: Node) -> Bool { node.classes.contains("stop-button") }
+    static func tracksButton(_ node: Node) -> Bool { node.classes.contains("stop-button") }
     static func usesIdentifier(_ node: Node) -> Bool {
         isRow(node) || node.classes.contains("markdown-section")
     }
@@ -29,7 +29,7 @@ enum Cursor: WebChatParser {
 
     static func identify(_ node: Node, labels: () -> [String]) -> WebChatElement {
         if node.isEditor { return .editor }
-        if isStop(node) { return .body }
+        if tracksButton(node) { return .body }
         if node.classes.contains("send-with-mode") { return .controlIcon(stopGlyph) }
         if node.classes.contains("anysphere-icon-button") { return .container }
         if excluded(node) { return .ignore }
@@ -128,7 +128,7 @@ enum Cursor: WebChatParser {
         var stop = false
         var editsOnClick = false
         func visit(_ node: Node, prompt: String?) {
-            if isStop(node) { stop = true; return }
+            if tracksButton(node) { stop = true; return }
             guard !excluded(node), !isRow(node), !isPane(node), !isTimeline(node), node.role != "AXWebArea" else { return }
             if let prompt, node.classes.contains("aislash-editor-input-readonly") {
                 prompts.append(node)

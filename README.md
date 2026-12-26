@@ -20,6 +20,7 @@ Settings and Quit. There is no separate reader window.
 | Devin Desktop | Chat prompts and replies | Devin Local tested on 3.18.13. Split chats have fixture coverage. |
 | T3 Code (Beta) | Thread prompts and replies | Synthetic thread in the 0.1.18 desktop app. |
 | Cursor | Agent chat prompts and replies | Synthetic messages in 2.4.21 and Electron fixtures. |
+| Visual Studio Code | Integrated Chat and Chat Editor | Imported sessions and an offline streaming participant in 1.148.0. |
 
 Looking for the browser extension? See
 [Local TTS with Highlighting for Chrome](https://github.com/adam-narozniak/local-tts-with-highlighting).
@@ -178,6 +179,11 @@ uses the prompts and replies loaded in the chat. It skips editable inputs,
 tool panels, thinking and diffs. Click a prompt to edit it in Cursor.
 Use its Play button for speech. Close floating Quick Chat to resume
 using the main conversation.
+
+In VS Code, open the Chat view or a Chat Editor. Each pane has separate
+playback. Scroll to older messages to load them. Clickable prompts stay
+editable. Tools, thinking, files, unsent drafts and code blocks rendered
+as embedded Monaco editors are excluded. Inline code remains readable.
 
 In Antigravity, Local TTS recognizes the English speaker labels “You said”
 and “Agent said” in both conversations. It reads visible inline link

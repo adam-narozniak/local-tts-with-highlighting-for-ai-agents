@@ -194,7 +194,10 @@ private final class PaneReader {
     private func buttonPositions(_ messages: [ChatMessage], in sample: Sample, checkMovement: Bool) -> [String: CGRect] {
         guard !messages.isEmpty else { return [:] }
         let layout = MessageAnchors(viewport: sample.viewport, column: sample.capture.contentColumn)
-        let rows = firstLines(messages, in: sample, layout: layout, checkMovement: checkMovement)
+        var rows = firstLines(messages, in: sample, layout: layout, checkMovement: checkMovement)
+        if let handle = sample.capture.timelineRail?.handle?.frame {
+            rows = rows.filter { !handle.insetBy(dx: 0, dy: 15).contains(CGPoint(x: handle.midX, y: $0.value.midY)) }
+        }
         guard sample.capture.canAnchorLastLine else { return rows }
         // A ChatGPT side tab can open at the end of a long reply.
         return layout.includingClippedTurn(rows, messages: messages, first: { message in
@@ -544,12 +547,14 @@ private final class Sample {
         return RenderedText(in: current, range: local, viewport: visible, bounds: source.bounds)
     }
 
+    private lazy var historyPanel = capture.timelineRail?.visiblePanel
+
     private lazy var codeHeaders = capture.codeHeaders.compactMap(\.frame).filter {
         $0.height > 4 && viewport.intersects($0)
     }
 
     func isOccludedBySticky(_ point: CGPoint, for messageID: String) -> Bool {
-        if codeHeaders.contains(where: { $0.contains(point) }) { return true }
+        if historyPanel?.contains(point) == true || codeHeaders.contains(where: { $0.contains(point) }) { return true }
         let baseID = messageID.components(separatedBy: ":selection:").first ?? messageID
         guard !capture.stickyMessageIDs.isEmpty, !capture.stickyMessageIDs.contains(baseID),
               let sticky = stickyOccluder(for: baseID) else { return false }
@@ -564,8 +569,11 @@ private final class Sample {
         for header in codeHeaders where !rects.isEmpty {
             rects = rects.compactMap { WebChatPane.clip($0, below: header) }
         }
+        if !rects.isEmpty, let panel = historyPanel {
+            rects = rects.flatMap { OpenCode.visibleParts(of: $0, beside: panel) }
+        }
         if !rects.isEmpty, let jump = capture.jumpControl?.frame {
-            return rects.flatMap { OpenCode.visibleParts(of: $0, beside: jump) }
+            rects = rects.flatMap { OpenCode.visibleParts(of: $0, beside: jump) }
         }
         let baseID = messageID.components(separatedBy: ":selection:").first ?? messageID
         guard !rects.isEmpty, !capture.stickyMessageIDs.isEmpty,
@@ -729,6 +737,7 @@ private final class Capture {
     var contentColumn: CGRect? {
         guard let frame = column?.frame else { return nil }
         switch host {
+        case .vsCode: return VSCode.contentColumn(in: frame)
         case .cursor: return Cursor.contentColumn(in: frame)
         case .devin: return Devin.contentColumn(in: frame)
         case .t3Code: return T3Code.contentColumn(in: frame, avoiding: gutterControls.compactMap(\.frame))
@@ -741,6 +750,40 @@ private final class Capture {
     private var footer: AXUIElement?
     private var gutterControls = [AXUIElement]()
     private(set) var codeHeaders = [AXUIElement]()
+    /// VS Code keeps the transparent history popup in the AX hit tree.
+    /// Its small handle stays interactive even when the popup ignores clicks.
+    struct TimelineRail {
+        let rail: AXUIElement
+        var handle: AXUIElement?
+        var panel: AXUIElement?
+
+        init(_ rail: AXUIElement) {
+            self.rail = rail
+            for child in rail.value("AXChildren") as? [AXUIElement] ?? [] {
+                let classes = child.value("AXDOMClassList") as? [String] ?? []
+                if classes.contains("prompt-timeline-gutter-rest") { handle = child }
+                if classes.contains("prompt-timeline-gutter-panel") { panel = child }
+            }
+        }
+
+        var visiblePanel: CGRect? {
+            guard let classes = rail.value("AXDOMClassList") as? [String], classes.contains("revealed") else { return nil }
+            return panel?.frame
+        }
+
+        func isHiddenHit(_ element: AXUIElement) -> Bool {
+            guard let panel, visiblePanel == nil else { return false }
+            var owner: AXUIElement? = element
+            for _ in 0..<5 {
+                guard let current = owner else { break }
+                if CFEqual(current, panel) { return true }
+                owner = current.element("AXParent")
+            }
+            return false
+        }
+    }
+
+    private(set) var timelineRail: TimelineRail?
     private(set) var jumpControl: AXUIElement?
     private var remainingNodes = 12_000
     private let pid: pid_t
@@ -772,6 +815,7 @@ private final class Capture {
 
     func hit(at point: CGPoint) -> Node? {
         guard let hit = element(at: point), let role = hit.value("AXRole") as? String else { return nil }
+        if let rail = timelineRail, rail.panel?.frame?.contains(point) == true, rail.isHiddenHit(hit) { return nil }
         if let jumpControl, jumpControl.frame?.contains(point) == true {
             return Node(id: "", role: "AXButton")
         }
@@ -868,6 +912,7 @@ private final class Capture {
         if host == .devin { return try webPanes(Devin.self) }
         if host == .t3Code { return try webPanes(T3Code.self) }
         if host == .cursor { return try webPanes(Cursor.self) }
+        if host == .vsCode { return try webPanes(VSCode.self) }
         guard let node = try read(window, depth: 0, inThread: false, inFooter: false) else {
             throw ChatAccessError.busy
         }
@@ -959,6 +1004,9 @@ private final class Capture {
         var node = info
         var children = descendants
         let role = node.role
+        if host == .vsCode {
+            guard !VSCode.excluded(node), !VSCode.usesIdentifier(node), role != "AXWebArea" else { return nil }
+        }
         if host == .cursor {
             guard !Cursor.excluded(node), !Cursor.isRow(node), role != "AXWebArea" else { return nil }
         }
@@ -1055,7 +1103,8 @@ private final class Capture {
             var clips = clipContainers
             if host == .openCode && role == "AXScrollArea" || host == .devin && Devin.isFence(node)
                 || host == .t3Code && T3Code.clips(node)
-                || host == .cursor && Cursor.clips(node) {
+                || host == .cursor && Cursor.clips(node)
+                || host == .vsCode && VSCode.clips(node) {
                 clips.append(element)
             }
             for child in children {
@@ -1091,10 +1140,10 @@ private extension Capture {
                 ["AXDescription", "AXTitle"].compactMap { element.value($0) as? String }
             }
             var node = info
-            if host == .cursor, Cursor.usesIdentifier(node) {
+            if parser.usesIdentifier(node) {
                 node.identifier = element.value("AXDOMIdentifier") as? String ?? ""
             }
-            if node.role == "AXButton" && !(host == .cursor && Cursor.isStop(node)) {
+            if node.role == "AXButton" && !parser.tracksButton(node) {
                 guard composer, let label = labels().first(where: parser.activeActions.contains) else { return nil }
                 node.text = label
                 return node
@@ -1142,11 +1191,11 @@ private extension Capture {
             pane.gutterControls = candidate.gutterControls.compactMap { elements[$0] }
             pane.pinnedAbove = candidate.pinnedAbove.compactMapValues { elements[$0] }
             pane.stickyMessageIDs = candidate.stickyPrompts
-            // The overlay spans the pane. Only its centered button covers text.
+            pane.timelineRail = candidate.timelineRail.flatMap { elements[$0] }.map(TimelineRail.init)
+            // Some hosts expose only the button, others a full-width overlay.
             if let overlay = candidate.jumpOverlay.flatMap({ elements[$0] }) {
-                pane.jumpControl = (overlay.value("AXChildren") as? [AXUIElement])?.first {
-                    $0.value("AXRole") as? String == "AXButton"
-                }
+                pane.jumpControl = overlay.value("AXRole") as? String == "AXButton" ? overlay
+                    : (overlay.value("AXChildren") as? [AXUIElement])?.first { $0.value("AXRole") as? String == "AXButton" }
             }
             pane.header = candidate.header.flatMap { elements[$0] }
             pane.topInset = candidate.topInset

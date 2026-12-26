@@ -8,14 +8,15 @@ enum TransportLayout {
     static let height: CGFloat = 60
 
     static func frame(in viewport: CGRect, app: ChatApp? = nil) -> CGRect? {
-        guard viewport.width >= 300 else { return nil }
-        let width = min(Self.width, viewport.width - 24)
+        // The default VS Code secondary sidebar can be only 289 pt.
+        let margin: CGFloat = app == .vsCode && viewport.width < 300 ? 6 : 12
+        guard viewport.width - 2 * margin >= 276 else { return nil }
+        let width = min(Self.width, viewport.width - 2 * margin)
         // AppKit floors a half-point window origin. Match it so an odd
         // chat width doesn't request another move on every layout pass.
         let x = (viewport.midX - width / 2).rounded(.down)
-        // Cursor pins the first prompt flush with the top of the history.
-        // Its taller header can accommodate the entire player above it.
-        let clearance: CGFloat = app == .cursor ? height : 42
+        // Leave the entire pinned prompt visible in editor chat panes.
+        let clearance: CGFloat = app == .cursor || app == .vsCode ? height : 42
         return CGRect(x: x, y: viewport.minY - clearance, width: width, height: height)
     }
 }
