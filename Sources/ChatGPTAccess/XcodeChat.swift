@@ -61,35 +61,46 @@ enum XcodeChat {
                 result.append(.init(id: key, role: .assistant, content: [part]))
             }
         }
-        // A visible slice can start midway through an answer. Match the
-        // earlier or later slice by its first overlapping native part, never
-        // by a repeated caption. Keep the ID even if the prompt remounts.
-        // A text view can be reused by a later turn. Its earlier ID must
-        // never override an identity already assigned by a mounted prompt.
+        // A recycled text view cannot take an ID already assigned by
+        // another mounted prompt. Only one previous reply may match.
         var claimed = Set(result.map(\.id))
         for index in result.indices where result[index].role == .assistant {
             let current = result[index]
-            let sameID = previous.first { $0.id == current.id && $0.role == .assistant }
-            for prior in previous where prior.role == .assistant {
-                guard sameID.map({ $0.id == prior.id }) ?? !claimed.contains(prior.id),
-                      let offset = overlap(prior.content, current.content) else { continue }
-                claimed.insert(prior.id)
-                let prefix = index == 0 ? prior.content.prefix(offset) : []
-                result[index] = .init(id: prior.id, role: .assistant, content: prefix + current.content)
-                break
+            let sameID = previous.contains { $0.id == current.id }
+            let matches = previous.compactMap { prior -> (Transcript.Blocks, Int)? in
+                guard prior.role == .assistant, sameID ? prior.id == current.id : !claimed.contains(prior.id),
+                      let offset = overlap(prior.content, current.content) else { return nil }
+                return (prior, offset)
             }
+            guard matches.count == 1, let (prior, offset) = matches.first else { continue }
+            claimed.insert(prior.id)
+            let prefix = index == 0 ? prior.content.prefix(offset) : []
+            result[index] = .init(id: prior.id, role: .assistant, content: prefix + current.content)
         }
         return result
     }
 
+    /// The prompt and opening paragraph can both be recreated on scroll.
+    /// Require one consistent shift across surviving sources. When neither
+    /// opening survives, require at least two adjacent parts as evidence.
     private static func overlap(_ prior: [Node], _ current: [Node]) -> Int? {
-        guard let old = prior.first, let new = current.first else { return nil }
-        func matches(_ before: Node, _ after: Node) -> Bool {
-            before.id == after.id && before.role == after.role && before.subrole == after.subrole
-                && after.text.utf16.starts(with: before.text.utf16)
+        var positions = [String: Int]()
+        for (i, part) in prior.enumerated() { positions[part.id] = i }
+        var shift: Int?
+        var last: Int?
+        var anchored = false
+        for (j, part) in current.enumerated() {
+            guard let i = positions[part.id] else { continue }
+            let old = prior[i]
+            guard old.role == part.role, old.subrole == part.subrole,
+                  part.text.utf16.starts(with: old.text.utf16),
+                  shift == nil || shift == i - j else { return nil }
+            shift = i - j
+            if i == 0 || j == 0 || last == j - 1 { anchored = true }
+            last = j
         }
-        if let offset = prior.firstIndex(where: { matches($0, new) }) { return offset }
-        return current.contains(where: { matches(old, $0) }) ? 0 : nil
+        guard anchored, let shift else { return nil }
+        return max(0, shift)
     }
 
     static func links(in text: NSAttributedString) -> [NSRange] {

@@ -144,3 +144,28 @@ private func xcodeHost(submit: String = "arrow.up") -> Node {
     #expect(clipped.first?.id == slice.first?.id)
     #expect(clipped.first?.content.map(\.id) == ["intro", "body"])
 }
+
+@Test func xcodeRemountedPromptAndOpeningKeepTheInteriorOfALongReply() throws {
+    func text(_ id: String, _ value: String) -> Node { Node(id: id, role: "AXStaticText", text: value) }
+    let parts: [(ChatRole, Node)] = (0..<14).map { index in
+        let code = index.isMultiple(of: 2)
+        return (.assistant, Node(id: "block-\(index)", role: "AXStaticText",
+                                 subrole: code ? "AXCodeStyleGroup" : "", text: code ? "f()" : "Repeat."))
+    }
+    let stream = XcodeChat.turns([(.user, text("q", "Question")), (.assistant, text("first", "Start."))] + parts)
+    let bottom = XcodeChat.turns(Array(parts.dropFirst()) + [(.assistant, text("last", "Done."))],
+                                 continuing: stream)
+    let accepted = try #require(Transcript(turns: bottom, streaming: false).passages.first)
+    #expect(accepted.message.id == stream.last?.id)
+    let top = XcodeChat.turns([(.user, text("q2", "Question")), (.assistant, text("rebuilt", "Start."))] + parts,
+                              continuing: bottom)
+    let remounted = try #require(Transcript(turns: top, streaming: false).passages.last)
+    #expect(remounted.message.id == accepted.message.id)
+    let mapped = remounted.geometry(for: accepted.message)
+    #expect(mapped?.runs.contains(where: { $0.sourceID == "block-9" }) == true)
+
+    // One recycled interior item is insufficient evidence across two prompts.
+    let other = XcodeChat.turns([(.user, text("q3", "Other")), (.assistant, text("other", "Other.")), parts[4]],
+                                continuing: bottom)
+    #expect(other.last?.id != accepted.message.id)
+}
