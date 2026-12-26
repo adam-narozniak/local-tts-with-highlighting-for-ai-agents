@@ -24,7 +24,7 @@ private struct Scan {
 }
 
 private actor Discovery {
-    private var xcodeReplies = [ChatPane: Transcript.Blocks]()
+    private var xcodeReplies = [ChatPane: [Transcript.Blocks]]()
 
     func scan(_ target: ChatTarget, includeSelection: Bool) throws
         -> sending (panes: [ChatPane: Scan], focused: ChatPane?) {
@@ -933,7 +933,7 @@ private final class Capture {
         return Passage(message: matches[0].message, runs: [])
     }
 
-    func discover(xcodeReplies: inout [ChatPane: Transcript.Blocks]) throws -> [ChatPane: Scan] {
+    func discover(xcodeReplies: inout [ChatPane: [Transcript.Blocks]]) throws -> [ChatPane: Scan] {
         if host == .xcode { return try xcodePanes(previous: &xcodeReplies) }
         if host == .chatGPT { return try chatGPTPanes() }
         if host == .antigravity { return try antigravityPanes() }
@@ -1665,8 +1665,8 @@ private extension Capture {
 private extension Capture {
     /// Traverse only workspace group metadata until the native chat controls
     /// identify a transcript. Never descend into source, navigator or prompt text.
-    func xcodePanes(previous: inout [ChatPane: Transcript.Blocks]) throws -> [ChatPane: Scan] {
-        var replies = [ChatPane: Transcript.Blocks]()
+    func xcodePanes(previous: inout [ChatPane: [Transcript.Blocks]]) throws -> [ChatPane: Scan] {
+        var replies = [ChatPane: [Transcript.Blocks]]()
         var panes = [ChatPane: Scan]()
         func locate(_ element: AXUIElement, depth: Int, inEditor: Bool) throws {
             guard let (info, children) = try metadata(element, depth: depth),
@@ -1695,11 +1695,11 @@ private extension Capture {
                 pane.column = list
                 pane.container = element
                 pane.transcriptContent = list
-                let parts = try rows.compactMap { try pane.xcodePart($0) }
+                let parts = try rows.compactMap { try pane.xcodePart($0, streaming: chat.streaming) }
                 pane.sessionID = chat.list.id
                 pane.sessionIsGenerating = chat.streaming
-                let turns = XcodeChat.turns(parts, continuing: previous[id])
-                if turns.last?.role == .assistant { replies[id] = turns.last }
+                let turns = XcodeChat.turns(parts, continuing: previous[id] ?? [])
+                replies[id] = turns.filter { $0.role == .assistant }
                 let transcript = Transcript(turns: turns, streaming: chat.streaming, pane: id)
                 pane.orderedPassages = transcript.passages
                 panes[id] = Scan(capture: pane, transcript: transcript)
@@ -1714,15 +1714,15 @@ private extension Capture {
         return panes
     }
 
-    private func xcodePart(_ element: AXUIElement) throws -> (ChatRole, Node)? {
+    private func xcodePart(_ element: AXUIElement, streaming: Bool) throws -> (ChatRole, Node)? {
         guard let (info, _) = try metadata(element, depth: 0) else { return nil }
         switch info.role {
         case "AXStaticText":
             var actions: CFArray?
             guard AXUIElementCopyActionNames(element, &actions) == .success,
-                  let role = XcodeChat.speaker(actions: actions as? [String] ?? []),
-                  let text = xcodeText(element, node: info) else { return nil }
-            return (role, text)
+                  let role = XcodeChat.speaker(actions: actions as? [String] ?? []) else { return nil }
+            if let text = xcodeText(element, node: info) { return (role, text) }
+            return streaming ? (role, info) : nil
         case "AXButton":
             guard let label = element.value("AXAttributedDescription") as? NSAttributedString,
                   XcodeChat.isCodeCard(label),

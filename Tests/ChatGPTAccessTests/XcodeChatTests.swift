@@ -25,6 +25,10 @@ private func xcodeHost(submit: String = "arrow.up") -> Node {
         incomplete.children.remove(at: index)
         #expect(XcodeChat.pane(in: incomplete) == nil)
     }
+    var progress = xcodeHost(submit: "stop.fill")
+    progress.children.remove(at: 1)
+    progress.children[0].children.append(Node(id: "status", role: "AXUnknown"))
+    #expect(XcodeChat.pane(in: progress) == nil)
     var editor = xcodeHost()
     editor.children[0].children = [Node(id: "code", role: "AXTextArea", text: "editor")]
     #expect(XcodeChat.pane(in: editor) == nil)
@@ -91,12 +95,45 @@ private func xcodeHost(submit: String = "arrow.up") -> Node {
     let start = Node(id: "a", role: "AXStaticText", text: "First.")
     let next = Node(id: "b", role: "AXStaticText", text: "Next.")
     let end = Node(id: "c", role: "AXStaticText", text: "End.")
-    let first = XcodeChat.turns([(.user, q), (.assistant, start), (.assistant, next)]).last
+    let first = XcodeChat.turns([(.user, q), (.assistant, start), (.assistant, next)])
     let current = XcodeChat.turns([(.assistant, next), (.assistant, end)], continuing: first)
-    #expect(current.first?.id == first?.id)
+    #expect(current.first?.id == first.last?.id)
     #expect(current.first?.content.map(\.id) == ["a", "b", "c"])
     let other = Node(id: "b", role: "AXStaticText", text: "Other.")
-    #expect(XcodeChat.turns([(.assistant, other)], continuing: first).first?.id != first?.id)
-    #expect(XcodeChat.turns([(.assistant, end)], continuing: first).first?.id != first?.id)
+    #expect(XcodeChat.turns([(.assistant, other)], continuing: first).first?.id != first.last?.id)
+    #expect(XcodeChat.turns([(.assistant, end)], continuing: first).first?.id != first.last?.id)
     #expect(ChatPane.side("list").canAnchorLastLine(in: .xcode))
+}
+
+@Test func xcodeWaitsForAnimatedProseBeforeAcceptingTheNextCodeCard() {
+    let line = Node(id: "a", role: "AXStaticText", text: "First.")
+    let code = Node(id: "b", role: "AXStaticText", subrole: "AXCodeStyleGroup", text: "first()")
+    var pending = Node(id: "c", role: "AXStaticText")
+    let next = Node(id: "d", role: "AXStaticText", subrole: "AXCodeStyleGroup", text: "next()")
+    func scan() -> Transcript {
+        Transcript(turns: XcodeChat.turns([(.assistant, line), (.assistant, code),
+                                           (.assistant, pending), (.assistant, next)]), streaming: true)
+    }
+    #expect(scan().passages.first?.message.text == "First.\nfirst()")
+    pending.text = "Then."
+    #expect(scan().passages.first?.message.text == "First.\nfirst()\nThen.\nnext()")
+}
+
+@Test func xcodeKeepsEarlierAndLaterReplyIDsWhenMoreParagraphsMount() throws {
+    let question = Node(id: "q", role: "AXStaticText", text: "Question")
+    let intro = Node(id: "intro", role: "AXStaticText", text: "Opening")
+    let body = Node(id: "body", role: "AXStaticText", text: "Detail")
+    let next = Node(id: "q2", role: "AXStaticText", text: "Again")
+    let last = Node(id: "last", role: "AXStaticText", text: "Detail")
+    let middle: [(ChatRole, Node)] = [(.assistant, body), (.user, next), (.assistant, last)]
+    let slice = XcodeChat.turns(middle)
+    let expanded = XcodeChat.turns([(.user, question), (.assistant, intro)] + middle, continuing: slice)
+    #expect(expanded[1].id == slice[0].id)
+    #expect(expanded[3].id == slice[2].id)
+    let accepted = try #require(Transcript(turns: slice, streaming: false).passages.first)
+    let updated = Transcript(turns: expanded, streaming: false).passages[1]
+    #expect(updated.geometry(for: accepted.message)?.runs.first?.sourceID == body.id)
+    let clipped = XcodeChat.turns(middle, continuing: expanded)
+    #expect(clipped.first?.id == slice.first?.id)
+    #expect(clipped.first?.content.map(\.id) == ["intro", "body"])
 }
