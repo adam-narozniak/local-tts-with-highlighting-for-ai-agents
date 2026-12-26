@@ -10,9 +10,36 @@ enum T3Code: WebChatParser {
         "Update queued message", "Updating queued message"
     ]
 
+    /// Local commands can show Submit during generation. A terminal timestamp
+    /// ends the reply immediately. Otherwise allow a short gap between chunks
+    /// for the same reply, without carrying state across panes or messages.
+    struct Stream {
+        private var reply: String?
+        private var lastActivity: TimeInterval = 0
+
+        mutating func update(latest: ChatMessage?, previous: ChatMessage?, active: Bool,
+                             completed: Bool, now: TimeInterval) -> Bool {
+            guard let latest, latest.role == .assistant, !completed else {
+                reply = nil
+                return false
+            }
+            if reply != latest.id { reply = nil }
+            let growing = previous?.id == latest.id && previous?.text != latest.text
+            if active || growing {
+                reply = latest.id
+                lastActivity = now
+            }
+            return reply == latest.id && now - lastActivity < 3
+        }
+    }
+
+    private static func isTimestamp(_ node: Node) -> Bool {
+        node.classes.isSuperset(of: ["text-xs", "tabular-nums"])
+    }
+
     static func identify(_ node: Node, labels: () -> [String]) -> WebChatElement {
         if node.isEditor { return .editor }
-        if node.classes.contains("chat-scroll-to-bottom") { return .body }
+        if node.classes.contains("chat-scroll-to-bottom") || isTimestamp(node) { return .body }
         if excluded(node) { return .ignore }
         if isSpeaker(node) { return labels().contains("T3 Code") ? .speaker("T3 Code") : .ignore }
         if isComposer(node) { return .composer }
@@ -107,6 +134,7 @@ enum T3Code: WebChatParser {
         if node.classes.isSuperset(of: ["min-w-0", "px-1", "py-0.5"]),
            node.children.contains(where: { isSpeaker($0) && $0.text == "T3 Code" }) {
             if pane.column == nil { pane.column = node.id }
+            if node.children.contains(where: isTimestamp) { pane.completedReplies.insert(node.id) }
             var turn = Transcript.Blocks(id: node.id, role: .assistant)
             for child in node.children where !isSpeaker(child) && !excluded(child) {
                 if child.role == "AXGroup", child.classes.isEmpty || isMarkdown(child) {

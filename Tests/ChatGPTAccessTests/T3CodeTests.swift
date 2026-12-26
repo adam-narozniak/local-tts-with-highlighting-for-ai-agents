@@ -140,3 +140,22 @@ private func panes(_ nodes: [Node]) -> [WebChatPane] {
     #expect(turns.map(\.id) == ["first", "earlier", "lastPrompt", "latest"])
     #expect(T3Code.transcript(turns, streaming: true).isStreaming)
 }
+
+@Test func t3CodeLocalDraftDoesNotInterruptGrowingReply() throws {
+    let first = ChatMessage(id: "response", role: .assistant, text: "One")
+    let next = ChatMessage(id: "response", role: .assistant, text: "One more")
+    let different = ChatMessage(id: "other", role: .assistant, text: "One more")
+    var stream = T3Code.Stream()
+    func update(latest: ChatMessage, previous: ChatMessage?, active: Bool, completed: Bool, now: TimeInterval) -> Bool {
+        stream.update(latest: latest, previous: previous, active: active, completed: completed, now: now)
+    }
+    #expect(update(latest: first, previous: nil, active: true, completed: false, now: 0))
+    #expect(update(latest: first, previous: first, active: false, completed: false, now: 1))
+    #expect(update(latest: next, previous: first, active: false, completed: false, now: 2))
+    #expect(update(latest: next, previous: next, active: false, completed: false, now: 4))
+    #expect(!update(latest: different, previous: next, active: false, completed: false, now: 4))
+    #expect(!update(latest: next, previous: next, active: false, completed: false, now: 6))
+    let final = try #require(panes([session("main", [reply("response", [text("s", "One more")])])]).first)
+    #expect(final.completedReplies.contains(next.id))
+    #expect(!update(latest: next, previous: first, active: true, completed: true, now: 7))
+}

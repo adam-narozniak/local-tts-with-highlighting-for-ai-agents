@@ -20,6 +20,7 @@ private struct Scan {
     let capture: Capture
     let transcript: Transcript
     var selection: Passage?
+    var t3ReplyCompleted: Bool?
 }
 
 private actor Discovery {
@@ -109,9 +110,16 @@ private final class PaneReader {
     private var scrollingHighlight = ScrollingHighlight()
     private var scrollingButtons = ScrollingButtons()
     private var alignment = ScrollAlignment()
+    private var t3Stream = T3Code.Stream()
 
     func apply(_ scan: Scan) -> ChatSnapshot {
         let next = scan.capture, transcript = scan.transcript, selection = scan.selection
+        var streaming = transcript.isStreaming
+        if let completed = scan.t3ReplyCompleted {
+            let last = transcript.passages.last?.message
+            streaming = t3Stream.update(latest: last, previous: last.flatMap { passages[$0.id]?.message },
+                                        active: streaming, completed: completed, now: ProcessInfo.processInfo.systemUptime)
+        }
         capture = next
         scrollingHighlight = ScrollingHighlight()
         scrollingButtons = ScrollingButtons()
@@ -132,7 +140,7 @@ private final class PaneReader {
         } else {
             lastSelection = nil
         }
-        return ChatSnapshot(messages: messages, selection: selection?.message, isStreaming: transcript.isStreaming,
+        return ChatSnapshot(messages: messages, selection: selection?.message, isStreaming: streaming,
                             sessionID: next.sessionID, sessionIsGenerating: next.sessionIsGenerating)
     }
 
@@ -1131,7 +1139,12 @@ private extension Capture {
             }
             let transcript = parser.transcript(turns, streaming: candidate.streaming, pane: id)
             pane.orderedPassages = transcript.passages
-            panes[id] = Scan(capture: pane, transcript: transcript)
+            var scan = Scan(capture: pane, transcript: transcript)
+            if host == .t3Code {
+                let last = transcript.passages.last?.message.id
+                scan.t3ReplyCompleted = last != turns.last?.id || last.map(candidate.completedReplies.contains) == true
+            }
+            panes[id] = scan
         }
         return panes
     }

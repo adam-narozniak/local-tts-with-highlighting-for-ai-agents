@@ -27,6 +27,7 @@ struct WebChatPane {
     var footer: String?
     var editors = [String]()
     var streaming = false
+    var completedReplies = Set<String>()
     var turns = [Transcript.Blocks]()
     var clips = [String: String]()
 
