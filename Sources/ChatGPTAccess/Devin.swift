@@ -147,6 +147,10 @@ enum Devin {
         for child in node.children {
             // Prompt tables can break out of a bubble into a full-width sibling.
             let table = split && child.classes == ["min-w-0"]
+            if table, child.children.contains(where: { $0.role == "AXTable" }) {
+                turn.content.append(child)
+                continue
+            }
             let wrapper = child.classes.contains("transcript-actions-anchor")
                 || child.classes.isSuperset(of: ["contents", "select-auto"])
             collectBody(child, turn: &turn, clips: &clips, inMessage: inMessage || body || table,
@@ -159,12 +163,14 @@ enum Devin {
         }
     }
 
+    static func isFence(_ node: Node) -> Bool {
+        node.subrole == "AXPreformattedStyleGroup"
+            || node.subrole == "AXCodeStyleGroup" && node.classes.contains("block")
+    }
+
     private static func markCode(_ node: Node) -> Node {
         var result = node
-        if node.subrole == "AXPreformattedStyleGroup"
-            || node.subrole == "AXCodeStyleGroup" && node.classes.contains("block") {
-            result.classes.insert("code-block")
-        }
+        if isFence(node) { result.classes.insert("code-block") }
         if node.classes.isSuperset(of: ["shiki-colors", "pl-5"]) {
             result.classes.insert("cm-line")
         }
@@ -172,12 +178,33 @@ enum Devin {
         return result
     }
 
+    // Keep consecutive inline runs together when Chromium omits the paragraph.
+    // A bare AXCodeStyleGroup at the top level would otherwise start a fence.
+    private static func paragraphs(_ body: Node) -> [Node] {
+        var blocks = [Node]()
+        var inline = [Node]()
+        func flush() {
+            guard let first = inline.first else { return }
+            blocks.append(Node(id: first.id, role: "AXGroup", children: inline))
+            inline.removeAll()
+        }
+        for child in body.children {
+            if child.role == "AXStaticText" || child.isLink
+                || child.subrole.hasSuffix("StyleGroup") && !child.isCodeBlock {
+                inline.append(child)
+            } else {
+                flush()
+                blocks.append(child)
+            }
+        }
+        flush()
+        return blocks
+    }
+
     static func transcript(_ turns: [Transcript.Blocks], streaming: Bool, pane: ChatPane = .main) -> Transcript {
         let messages = turns.map { turn in
             var result = turn
-            result.content = turn.content.map(markCode).flatMap { body in
-                body.children.allSatisfy { $0.role == "AXStaticText" || $0.isLink } ? [body] : body.children
-            }
+            result.content = turn.content.map(markCode).flatMap(paragraphs)
             return result
         }
         return Transcript(turns: messages, streaming: streaming, pane: pane, excluding: excluded)

@@ -115,7 +115,19 @@ private func panes(_ nodes: [Node]) -> [WebChatPane] {
     #expect(reply.codeRanges.map { (reply.text as NSString).substring(with: $0) } == ["let x = 1", "x += 2\nprint(x)"])
 }
 
-@Test func devinIncludesPromptTableBetweenBubbleSegments() throws {
+@Test func devinRetainsInlineStylesWhenTheParagraphIsFlattened() throws {
+    let inline = Node(id: "inline", role: "AXGroup", subrole: "AXCodeStyleGroup", children: [text("i", "x")])
+    let strong = Node(id: "bold", role: "AXGroup", subrole: "AXStrongStyleGroup", children: [text("b", "twice")])
+    let row = message("a", "Devin message", [
+        text("a", "Repeat "), inline, text("space", " "), strong, text("p", ".")
+    ])
+    let pane = try #require(panes([session("main", [row])]).first)
+    let answer = try #require(Devin.transcript(pane.turns, streaming: false).passages.first?.message)
+    #expect(answer.text == "Repeat x twice.")
+    #expect(answer.codeRanges.isEmpty)
+}
+
+@Test(arguments: [true, false]) func devinIncludesPromptTableBetweenBubbleSegments(flattened: Bool) throws {
     let table = Node(id: "table", role: "AXTable", children: [
         Node(id: "r", role: "AXRow", children: [
             Node(id: "c", role: "AXCell", children: [text("cell", "Result")])
@@ -125,7 +137,7 @@ private func panes(_ nodes: [Node]) -> [WebChatPane] {
     var row = message("u", "User message", [text("before", "Compare")])
     let after = message("after", "User message", [text("end", "Please.")])
     let split = group("split", ["flex", "min-w-0", "flex-col", "gap-1"], [
-        row.children[1], group("wide", ["min-w-0"], [prose]), after.children[1]
+        row.children[1], group("wide", ["min-w-0"], [flattened ? table : prose]), after.children[1]
     ])
     row.children = [group("preview", ["min-w-0"], [prose]), split]
     let pane = try #require(panes([session("main", [row])]).first)

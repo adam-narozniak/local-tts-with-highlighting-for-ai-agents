@@ -286,7 +286,7 @@ private final class PaneReader {
         let result = scrollingHighlight.resolve(spoken, in: passage, viewport: viewport) { id, range in
             // Collapsed quotes need their live clipping frame. They cannot
             // use the unrestricted, translated sentence cache.
-            guard let source = sample.capture.sources[id], !source.clamped, source.clipContainer == nil,
+            guard let source = sample.capture.sources[id], !source.clamped, source.clipContainers.isEmpty,
                   sample.text(id) != nil else { return nil }
             return source.bounds(range)
         }
@@ -379,7 +379,6 @@ private final class PaneReader {
             for (index, run) in passage.runs.enumerated() {
                 guard sourceID == nil ? !run.isLink : run.sourceID == sourceID,
                       let frame = sample.frame(run.sourceID), frame.contains(point) else { continue }
-                let visible = frame.intersection(sample.viewport)
                 if let rendered = sample.rendered(run, within: limit) {
                     if !run.isLink, let word = rendered.hit(at: point) {
                         let line = passage.hoverLine(at: index, line: word.line) {
@@ -396,7 +395,10 @@ private final class PaneReader {
                     continue
                 }
                 guard !run.isLink, sample.capture.allowsProjection, let current = sample.text(run.sourceID),
-                      let element = sample.capture.sources[run.sourceID]?.element else { continue }
+                      let source = sample.capture.sources[run.sourceID] else { continue }
+                let visible = frame.intersection(source.visibleArea(frame: frame, viewport: sample.viewport))
+                guard visible.contains(point) else { continue }
+                let element = source.element
                 let native = element.range(at: point)
                 let full = textFrames.resolve(id: run.sourceID, text: current, frame: frame,
                                               previous: run.previousID.flatMap(sample.frame), scrollArea: sample.scrollArea)
@@ -424,7 +426,8 @@ private final class PaneReader {
             guard let local = run.localRange(for: range), let source = sample.capture.sources[run.sourceID],
                   let frame = sample.frame(run.sourceID), let current = sample.text(run.sourceID) else { continue }
             let clipped: Bool
-            if let rendered = source.render(current, range: local, frame: frame, viewport: sample.viewport) {
+            let visible = source.visibleArea(frame: frame, viewport: sample.viewport)
+            if let rendered = RenderedText(in: current, range: local, viewport: visible, bounds: source.bounds) {
                 rects += rendered.rectangles
                 // AXBoundsForRange is unclipped even when the element's
                 // AXFrame is truncated to one pixel by the scroll area.
@@ -439,7 +442,7 @@ private final class PaneReader {
                     let segments = WordGeometry.rectangles(in: current, range: local, frame: contentFrame,
                                                           previous: full.previous, native: nil, code: run.isCode,
                                                           leadingIcon: source.leadingIcon)
-                    rects += segments.compactMap { WordGeometry.visiblePart(of: $0, in: sample.viewport) }
+                    rects += segments.compactMap { WordGeometry.visiblePart(of: $0, in: visible) }
                 }
                 clipped = full.map { !sample.viewport.contains($0.frame) } ?? true
             } else {
@@ -525,7 +528,8 @@ private final class Sample {
     func rendered(_ run: Passage.Run, within limit: NSRange) -> RenderedText? {
         guard let local = run.localRange(for: limit), let current = text(run.sourceID),
               let source = capture.sources[run.sourceID], let frame = frame(run.sourceID) else { return nil }
-        return source.render(current, range: local, frame: frame, viewport: viewport)
+        let visible = source.visibleArea(frame: frame, viewport: viewport)
+        return RenderedText(in: current, range: local, viewport: visible, bounds: source.bounds)
     }
 
     func isOccludedBySticky(_ point: CGPoint, for messageID: String) -> Bool {
@@ -616,14 +620,14 @@ private final class Capture {
         let text: String
         let useMarker: Bool
         let headingDocument: AXUIElement?
-        let clipContainer: AXUIElement?
+        let clipContainers: [AXUIElement]
         let leadingIcon: Bool
         let clamped: Bool
         let insets: NSEdgeInsets
 
         init?(_ element: AXUIElement, useMarker: Bool, clamped: Bool, headingDocument: AXUIElement? = nil,
-              clipContainer: AXUIElement? = nil, insets: NSEdgeInsets = NSEdgeInsets()) {
-            self.clipContainer = clipContainer
+              clipContainers: [AXUIElement] = [], insets: NSEdgeInsets = NSEdgeInsets()) {
+            self.clipContainers = clipContainers
             self.headingDocument = headingDocument
             self.clamped = clamped
             self.insets = insets
@@ -649,10 +653,15 @@ private final class Capture {
 
         // Narrow panes can collapse a quoted passage. Chromium continues
         // returning glyphs underneath the expand button and the next paragraph.
-        func render(_ text: String, range: NSRange, frame: CGRect, viewport: CGRect) -> RenderedText? {
+        // Native glyphs, projected glyphs and hit testing must use the same
+        // clipping chain, including horizontally scrolled code in a folded prompt.
+        func visibleArea(frame: CGRect, viewport: CGRect) -> CGRect {
             var visible = clamped ? viewport.intersection(frame) : viewport
-            if let scroll = clipContainer?.frame { visible = visible.intersection(scroll) }
-            return RenderedText(in: text, range: range, viewport: visible, bounds: bounds)
+            for container in clipContainers {
+                guard let box = container.frame else { return .null }
+                visible = visible.intersection(box)
+            }
+            return visible
         }
 
         // A link button's AXTitle can describe its destination. Its text
@@ -902,7 +911,7 @@ private final class Capture {
     }
 
     private func read(_ element: AXUIElement, depth: Int, inThread: Bool, inFooter: Bool,
-                      clamped: Bool = false, clipContainer: AXUIElement? = nil) throws -> Node? {
+                      clamped: Bool = false, clipContainers: [AXUIElement] = []) throws -> Node? {
         guard let (info, descendants) = try metadata(element, depth: depth) else { return nil }
         var node = info
         var children = descendants
@@ -957,7 +966,7 @@ private final class Capture {
             guard active, !inFooter,
                   let source = Source(element, useMarker: node.isLink || node.isUserBubbleControl,
                                       clamped: clamped, headingDocument: heading ? selectionRoot : nil,
-                                      clipContainer: clipContainer, insets: host.isHermes ? Hermes.bubbleInsets(for: node) : NSEdgeInsets()) else { return nil }
+                                      clipContainers: clipContainers, insets: host.isHermes ? Hermes.bubbleInsets(for: node) : NSEdgeInsets()) else { return nil }
             node.text = source.text
             sources[node.id] = source
             if host == .openCode && !children.isEmpty {
@@ -988,10 +997,13 @@ private final class Capture {
                 || host == .chatGPT && node.classes.contains { $0.hasPrefix("line-clamp-") }
                 || host.isHermes && node.classes.contains("sticky-human-clamp")
                 || host == .claude && node.classes.contains("cds-message-folded")
-            let scroll = host == .openCode && role == "AXScrollArea" ? element : clipContainer
+            var clips = clipContainers
+            if host == .openCode && role == "AXScrollArea" || host == .devin && Devin.isFence(node) {
+                clips.append(element)
+            }
             for child in children {
                 if let item = try read(child, depth: depth + 1, inThread: active,
-                                       inFooter: inFooter || node.isFooter, clamped: clamp, clipContainer: scroll) {
+                                       inFooter: inFooter || node.isFooter, clamped: clamp, clipContainers: clips) {
                     node.children.append(item)
                 }
             }
@@ -1065,7 +1077,7 @@ private extension Capture {
                     guard let element = elements[body.id] else { return nil }
                     let clip = candidate.clips[body.id].flatMap { elements[$0] }
                     return try pane.read(element, depth: 0, inThread: true, inFooter: false,
-                                         clamped: clip != nil, clipContainer: clip)
+                                         clamped: clip != nil, clipContainers: clip.map { [$0] } ?? [])
                 }
             }
             let transcript = Devin.transcript(turns, streaming: candidate.streaming, pane: id)
