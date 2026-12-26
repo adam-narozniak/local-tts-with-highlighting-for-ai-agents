@@ -62,9 +62,11 @@ brew install --cask adam-narozniak/tap/local-tts
 
 ## Publishing a release
 
-1. Update `CFBundleShortVersionString` (for example `0.1.0`) and increment
-   `CFBundleVersion` (for example `1` → `2`) in `Resources/Info.plist`.
-2. Commit the version bump and tag it after testing (for example `v0.1.0`).
+1. Update `CFBundleShortVersionString` (for example `0.2.0`) and increment
+   `CFBundleVersion` (for example `1` → `2`) in `Resources/Info.plist`, and
+   update `CHANGELOG.md`.
+2. Commit the version bump and changelog, merge to `main`, and tag the release
+   after testing (for example `v0.2.0`).
 3. Build, verify, notarize, and package the release:
    ```sh
    scripts/release.sh
@@ -81,8 +83,9 @@ brew install --cask adam-narozniak/tap/local-tts
 5. Smoke-test on a real Mac:
    - Mount `Local-TTS-<version>-arm64.dmg`, drag **Local TTS.app** to
      `/Applications`, launch it, grant Accessibility once, verify speech and
-     highlighting in ChatGPT and Antigravity, and verify **Settings → About**
-     shows the version, license links, and update opt-out toggle.
+     highlighting in ChatGPT, Antigravity and Hermes Agent, and verify
+     **Settings → About** shows the version, license links, and update opt-out
+     toggle.
 6. Create the GitHub Release for tag `v<version>` and attach
    `Local-TTS-<version>-arm64.dmg`, `appcast.xml`, and `SHA256SUMS.txt`:
    ```sh
@@ -104,7 +107,7 @@ brew install --cask adam-narozniak/tap/local-tts
 - `SUEnableSystemProfiling` is `false` (no system hardware/OS telemetry profile
   is sent).
 - Scheduled background checks use Sparkle's gentle reminders so updates never
-  steal focus from ChatGPT or Antigravity; available updates appear in the
-  waveform menu and **Settings → About**.
+  steal focus from ChatGPT, Antigravity or Hermes Agent; available updates
+  appear in the waveform menu and **Settings → About**.
 - Users can disable automatic update checks in **Settings → About**. Speech
   generation and chat highlighting always stay 100% offline.
