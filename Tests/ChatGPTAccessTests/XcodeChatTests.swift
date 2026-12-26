@@ -25,6 +25,10 @@ private func xcodeHost(submit: String = "arrow.up") -> Node {
         incomplete.children.remove(at: index)
         #expect(XcodeChat.pane(in: incomplete) == nil)
     }
+    var scrolled = xcodeHost()
+    scrolled.children.insert(Node(id: "jump", role: "AXButton", identifier: "chevron.down"), at: 0)
+    #expect(XcodeChat.pane(in: scrolled)?.jumpID == "jump")
+    #expect(idle.jumpID == nil)
     var progress = xcodeHost(submit: "stop.fill")
     progress.children.remove(at: 1)
     progress.children[0].children.append(Node(id: "status", role: "AXUnknown"))
@@ -42,6 +46,8 @@ private func xcodeHost(submit: String = "arrow.up") -> Node {
     #expect(XcodeChat.speaker(actions: ["AXShowMenu", "AXScrollToVisible"]) == .assistant)
     #expect(XcodeChat.speaker(actions: ["AXScrollToVisible"]) == nil)
     #expect(XcodeChat.speaker(actions: ["AXScrollToVisible", "AXPress"]) == nil)
+    let duration = ["AXScrollToVisible", "AXIncrement", "AXDecrement", "AXDelete", "AXShowMenu", "AXCancel", "AXPress"]
+    #expect(XcodeChat.speaker(actions: duration) == nil)
 }
 
 @Test func xcodeGroupsSplitStreamingAnswersWithoutReusingIdenticalReplies() throws {
@@ -50,12 +56,13 @@ private func xcodeHost(submit: String = "arrow.up") -> Node {
     let start = Node(id: "s", role: "AXStaticText", text: "A 🎧 test.")
     let code = Node(id: "code", role: "AXStaticText", subrole: "AXCodeStyleGroup", text: "f()")
     let end = Node(id: "end", role: "AXStaticText", text: "Done.")
-    let initial = Transcript(turns: XcodeChat.turns([(.user, question), (.assistant, start)]), streaming: true)
+    let previous = XcodeChat.turns([(.user, question), (.assistant, start)])
+    let initial = Transcript(turns: previous, streaming: true)
     let new = Node(id: "new", role: "AXStaticText", text: start.text)
     let full = Transcript(turns: XcodeChat.turns([
         (.user, question), (.assistant, new), (.assistant, code), (.assistant, end),
         (.user, again), (.assistant, start)
-    ]), streaming: false)
+    ], continuing: previous), streaming: false)
     #expect(initial.isStreaming && !full.isStreaming)
     #expect(full.passages.map(\.message.role) == [.user, .assistant, .user, .assistant])
     let answer = full.passages[1]

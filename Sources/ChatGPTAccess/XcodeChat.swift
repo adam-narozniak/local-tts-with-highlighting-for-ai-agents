@@ -7,6 +7,7 @@ enum XcodeChat {
     struct Pane {
         let viewport: Node
         let list: Node
+        let jumpID: String?
         let streaming: Bool
     }
 
@@ -16,11 +17,12 @@ enum XcodeChat {
               let submit = host.children.first(where: {
                   $0.role == "AXButton" && ["arrow.up", "stop.fill"].contains($0.identifier)
               }) else { return nil }
+        let jump = host.children.first { $0.role == "AXButton" && $0.identifier == "chevron.down" }
         let scrolls = host.children.filter { $0.role == "AXScrollArea" }
         let lists = scrolls.flatMap { viewport in
             viewport.children.compactMap { list -> Pane? in
                 guard list.role == "AXOpaqueProviderGroup", list.subrole == "AXOpaqueProviderList" else { return nil }
-                return Pane(viewport: viewport, list: list, streaming: submit.identifier == "stop.fill")
+                return Pane(viewport: viewport, list: list, jumpID: jump?.id, streaming: submit.identifier == "stop.fill")
             }
         }
         guard lists.count == 1, let chat = lists.first, scrolls.contains(where: {
@@ -32,7 +34,9 @@ enum XcodeChat {
     /// The prompt has its own context menu in addition to the selectable
     /// text menu. Dates and durations expose only AXScrollToVisible.
     static func speaker(actions: [String]) -> ChatRole? {
-        switch actions.count(where: { $0 == "AXShowMenu" }) {
+        // Opening a menu adds AXShowMenu and AXPress to duration labels.
+        guard !actions.contains("AXPress") else { return nil }
+        return switch actions.count(where: { $0 == "AXShowMenu" }) {
         case 2: .user
         case 1: .assistant
         default: nil
@@ -60,10 +64,16 @@ enum XcodeChat {
         // A visible slice can start midway through an answer. Match the
         // earlier or later slice by its first overlapping native part, never
         // by a repeated caption. Keep the ID even if the prompt remounts.
+        // A text view can be reused by a later turn. Its earlier ID must
+        // never override an identity already assigned by a mounted prompt.
+        var claimed = Set(result.map(\.id))
         for index in result.indices where result[index].role == .assistant {
             let current = result[index]
+            let sameID = previous.first { $0.id == current.id && $0.role == .assistant }
             for prior in previous where prior.role == .assistant {
-                guard let offset = overlap(prior.content, current.content) else { continue }
+                guard sameID.map({ $0.id == prior.id }) ?? !claimed.contains(prior.id),
+                      let offset = overlap(prior.content, current.content) else { continue }
+                claimed.insert(prior.id)
                 let prefix = index == 0 ? prior.content.prefix(offset) : []
                 result[index] = .init(id: prior.id, role: .assistant, content: prefix + current.content)
                 break

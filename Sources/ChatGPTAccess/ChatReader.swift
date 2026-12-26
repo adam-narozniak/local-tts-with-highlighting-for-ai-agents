@@ -1677,8 +1677,8 @@ private extension Capture {
                 for child in children {
                     guard let (childInfo, contents) = try metadata(child, depth: depth + 1) else { continue }
                     var control = childInfo
+                    elements[control.id] = child
                     if control.role == "AXScrollArea" {
-                        elements[control.id] = child
                         for item in contents {
                             guard let (info, _) = try metadata(item, depth: depth + 2) else { continue }
                             elements[info.id] = item
@@ -1693,6 +1693,7 @@ private extension Capture {
                 let id = ChatPane.side(chat.list.id)
                 let pane = Capture(windowOf: self, region: region, pane: id)
                 pane.column = list
+                pane.jumpControl = chat.jumpID.flatMap { elements[$0] }
                 pane.container = element
                 pane.transcriptContent = list
                 let parts = try rows.compactMap { try pane.xcodePart($0, streaming: chat.streaming) }
@@ -1722,7 +1723,7 @@ private extension Capture {
             guard AXUIElementCopyActionNames(element, &actions) == .success,
                   let role = XcodeChat.speaker(actions: actions as? [String] ?? []) else { return nil }
             if let text = xcodeText(element, node: info) { return (role, text) }
-            return streaming ? (role, info) : nil
+            return streaming && element.value("AXNumberOfCharacters") != nil ? (role, info) : nil
         case "AXButton":
             guard let label = element.value("AXAttributedDescription") as? NSAttributedString,
                   XcodeChat.isCodeCard(label),
