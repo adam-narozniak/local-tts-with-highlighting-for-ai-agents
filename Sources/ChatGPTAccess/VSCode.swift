@@ -65,10 +65,8 @@ enum VSCode: WebChatParser {
         var lists = [Node]()
         var editors = [String]()
         var rail: String?
-        var jump: String?
         func locate(_ node: Node, inInput: Bool) {
             if isRail(node) { rail = node.id; return }
-            if tracksButton(node) { jump = node.id; return }
             if inInput && (node.isEditor || node.classes.contains("monaco-editor")) {
                 editors.append(node.id)
                 return
@@ -85,7 +83,7 @@ enum VSCode: WebChatParser {
         }
         var pane = WebChatPane(viewport: list.id, container: root.id, column: list.id, editors: editors)
         pane.timelineRail = rail
-        pane.jumpOverlay = jump
+        pane.jumpOverlay = list.children.first(where: tracksButton)?.id
         var rows = [Int: Row]()
         func collect(_ node: Node) {
             guard !excluded(node), !session(node), !timeline(node), !input(node), !markdown(node),
@@ -111,14 +109,21 @@ enum VSCode: WebChatParser {
         for child in list.children { collect(child) }
         var pinned: String?
         for row in rows.values.sorted(by: { $0.index < $1.index }) {
-            if row.turn.role == .user {
+            var turn = row.turn
+            if turn.role == .user {
+                // Monaco drops the original prompt when it scrolls out of
+                // view. Its reply survives the handoff to the sticky copy.
+                if let reply = rows[row.index + 1], reply.turn.role == .assistant {
+                    turn = Transcript.Blocks(id: reply.turn.id + ":prompt", role: .user,
+                                             content: turn.content, ownsClicks: turn.ownsClicks)
+                }
                 pinned = row.sticky ? row.element : nil
-                if row.sticky { pane.stickyPrompts.insert(row.turn.id) }
-                for body in row.turn.content { pane.clips[body.id] = row.element }
+                if row.sticky { pane.stickyPrompts.insert(turn.id) }
+                for body in turn.content { pane.clips[body.id] = row.element }
             } else {
-                pane.pinnedAbove[row.turn.id] = pinned
+                pane.pinnedAbove[turn.id] = pinned
             }
-            pane.turns.append(row.turn)
+            pane.turns.append(turn)
             pane.streaming = row.loading
         }
         return pane
@@ -134,7 +139,7 @@ enum VSCode: WebChatParser {
         init?(_ row: Node) {
             let parts = row.identifier.split(separator: "_")
             guard parts.count == 4, parts[0] == "list", parts[1] == "id",
-                  Int(parts[2]) != nil, let position = Int(parts[3]), position >= 0 else { return nil }
+                  Int(parts[2]) != nil, let position = Int(parts[3]), (0..<Int.max).contains(position) else { return nil }
             let request = row.classes.contains("request")
             guard request != row.classes.contains("response") else { return nil }
             let kind = request ? "interactive-request" : "interactive-response"
@@ -180,9 +185,15 @@ enum VSCode: WebChatParser {
     private static func normalize(_ node: Node) -> Node {
         var result = node
         let file = node.classes.contains("chat-inline-anchor-widget")
-        if file { result = Node(id: node.id, role: "AXLink") }
+        let resource = node.classes.contains("chat-resource-widget")
+        if file || resource { result = Node(id: node.id, role: "AXLink") }
         if node.subrole == "AXPreformattedStyleGroup" { result.classes.insert("code-block") }
-        result.children = node.children.filter { !file || !$0.classes.contains("icon") }.map(normalize)
+        // Generated spacing before @participants has no bounds. Anchoring
+        // there can move Play off the prompt and onto a different row.
+        result.children = node.children.filter {
+            !(file && $0.classes.contains("icon")) &&
+                !(resource && $0.role == "AXStaticText" && $0.text == "\u{200b}")
+        }.map(normalize)
         return result
     }
 

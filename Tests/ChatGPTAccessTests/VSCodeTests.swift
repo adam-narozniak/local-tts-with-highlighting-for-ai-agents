@@ -116,12 +116,44 @@ private func panes(_ sessions: [Node]) -> [WebChatPane] {
     #expect(empty.turns.isEmpty && !empty.streaming)
 }
 
-@Test func vsCodeIdentifiesHistoryAndJumpControlsOutsideTheList() throws {
+@Test func vsCodeIdentifiesHistoryBesideTheListAndJumpInsideIt() throws {
     var chat = session("main", [prompt(0)])
     let jump = Node(id: "jump", role: "AXButton", classes: ["monaco-button", "chat-scroll-down"])
     let rail = Node(id: "rail", role: "AXToolbar", classes: ["prompt-timeline-rail-gutter"])
-    chat.children += [rail, jump]
+    chat.children[0].children.append(jump)
+    chat.children.append(rail)
     let pane = try #require(panes([chat]).first)
     #expect(pane.timelineRail == "rail" && pane.jumpOverlay == "jump")
     #expect(VSCode.transcript(pane.turns, streaming: false).passages.map(\.message.text) == ["Again?"])
+}
+
+@Test func vsCodeKeepsIdentityAsPinnedPromptReplacesUnmountedRow() throws {
+    let reply = row(1, "response", [markdown("reply", [text("a", "One")])])
+    let copy = prompt(0, pinned: true)
+    let regular = try #require(panes([session("panel", [prompt(0), reply])]).first)
+    let both = try #require(panes([session("panel", [prompt(0), reply], pinned: copy)]).first)
+    let pinned = try #require(panes([session("panel", [reply], pinned: copy)]).first)
+    let original = try #require(regular.turns.first)
+    #expect(both.turns.map(\.id) == regular.turns.map(\.id))
+    #expect(pinned.turns.map(\.id) == regular.turns.map(\.id))
+    #expect(pinned.stickyPrompts == [original.id])
+    #expect(pinned.clips["pinned-0"] == "clone-0")
+    #expect(pinned.turns.first?.ownsClicks == true)
+    let different = Node(id: "another-reply", role: reply.role, classes: reply.classes,
+                         children: reply.children, identifier: reply.identifier)
+    let other = try #require(panes([session("panel", [different], pinned: copy)]).first)
+    #expect(other.turns.first?.id != original.id)
+}
+
+@Test func vsCodeAnchorsAddressedPromptAtVisibleParticipant() throws {
+    let mention = group("widget", ["chat-resource-widget"], [
+        text("spacing", "\u{200b}"), text("participant", "@sample")
+    ])
+    let line = group("line", [], [mention, text("request", " Explain it")])
+    let request = row(0, "request", [markdown("prompt", [line])])
+    let pane = try #require(panes([session("panel", [request])]).first)
+    let result = try #require(VSCode.transcript(pane.turns, streaming: false).passages.first)
+    #expect(result.message.text == "@sample Explain it")
+    #expect(result.runs.map(\.sourceID) == ["participant", "request"])
+    #expect(result.runs.map(\.isLink) == [true, false])
 }
