@@ -14,12 +14,16 @@ enum VSCode: WebChatParser {
     private static func session(_ node: Node) -> Bool { node.classes.contains("interactive-session") }
     private static func timeline(_ node: Node) -> Bool { node.classes.contains("interactive-list") }
     private static func input(_ node: Node) -> Bool { node.classes.contains("interactive-input-part") }
+    private static func progress(_ node: Node) -> Bool {
+        node.classes.contains("chat-sticky-progress") && node.classes.isDisjoint(with: ["hidden", "invisible"])
+    }
     private static func markdown(_ node: Node) -> Bool {
         node.classes.isSuperset(of: ["chat-markdown-part", "rendered-markdown"])
     }
 
     static func identify(_ node: Node, labels: () -> [String]) -> WebChatElement {
-        if isRail(node) || tracksButton(node) { return .body }
+        if progress(node) { return .container }
+        if isRail(node) || tracksButton(node) || node.classes.contains("chat-working-progress") { return .body }
         if node.isEditor || node.classes.contains("monaco-editor") { return .editor }
         if excluded(node) { return .ignore }
         if input(node) { return .composer }
@@ -65,7 +69,18 @@ enum VSCode: WebChatParser {
         var lists = [Node]()
         var editors = [String]()
         var rail: String?
+        var footer: String?
+        // The empty slot reserves height even while transparent. A working
+        // indicator can float there above the list or the composer.
+        func trackProgress(_ node: Node) -> Bool {
+            guard progress(node) else { return false }
+            if node.children.contains(where: { $0.classes.contains("chat-working-progress") }) {
+                footer = node.id
+            }
+            return true
+        }
         func locate(_ node: Node, inInput: Bool) {
+            if trackProgress(node) { return }
             if isRail(node) { rail = node.id; return }
             if inInput && (node.isEditor || node.classes.contains("monaco-editor")) {
                 editors.append(node.id)
@@ -86,6 +101,7 @@ enum VSCode: WebChatParser {
         pane.jumpOverlay = list.children.first(where: tracksButton)?.id
         var rows = [Int: Row]()
         func collect(_ node: Node) {
+            if trackProgress(node) { return }
             guard !excluded(node), !session(node), !timeline(node), !input(node), !markdown(node),
                   node.role != "AXWebArea" else { return }
             if usesIdentifier(node) {
@@ -105,6 +121,7 @@ enum VSCode: WebChatParser {
                        original.turn.content.count == 1, let body = original.turn.content.first {
                         turn.content.append(body)
                         pane.clips[body.id] = original.element
+                        pane.pinnedAboveBody[body.id] = visible.element
                     }
                     visible.turn = turn
                     rows[row.index] = visible
@@ -116,6 +133,7 @@ enum VSCode: WebChatParser {
             for child in node.children { collect(child) }
         }
         for child in list.children { collect(child) }
+        pane.footer = footer
         var pinned: String?
         for row in rows.values.sorted(by: { $0.index < $1.index }) {
             var turn = row.turn
@@ -203,6 +221,11 @@ enum VSCode: WebChatParser {
             !(file && $0.classes.contains("icon")) &&
                 !(resource && $0.role == "AXStaticText" && $0.text == "\u{200b}")
         }.map(normalize)
+        // The sticky preview appends a CSS ellipsis as a separate leaf.
+        if node.classes.contains("chat-request-has-more"), !result.children.isEmpty,
+           let suffix = result.children[0].children.last, suffix.role == "AXStaticText", suffix.text == "…" {
+            result.children[0].children.removeLast()
+        }
         return result
     }
 

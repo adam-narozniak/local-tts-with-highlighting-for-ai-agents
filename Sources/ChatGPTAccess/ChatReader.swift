@@ -660,13 +660,16 @@ private final class Capture {
         let useMarker: Bool
         let headingDocument: AXUIElement?
         let clipContainers: [AXUIElement]
+        let pinnedAbove: AXUIElement?
         let leadingIcon: Bool
         let clamped: Bool
         let insets: NSEdgeInsets
 
         init?(_ element: AXUIElement, useMarker: Bool, clamped: Bool, headingDocument: AXUIElement? = nil,
-              clipContainers: [AXUIElement] = [], insets: NSEdgeInsets = NSEdgeInsets()) {
+              clipContainers: [AXUIElement] = [], pinnedAbove: AXUIElement? = nil,
+              insets: NSEdgeInsets = NSEdgeInsets()) {
             self.clipContainers = clipContainers
+            self.pinnedAbove = pinnedAbove
             self.headingDocument = headingDocument
             self.clamped = clamped
             self.insets = insets
@@ -699,6 +702,9 @@ private final class Capture {
             for container in clipContainers {
                 guard let box = container.frame else { return .null }
                 visible = visible.intersection(box)
+            }
+            if let cover = pinnedAbove?.frame, cover.intersects(visible) {
+                visible = visible.divided(atDistance: cover.maxY - visible.minY, from: .minYEdge).remainder
             }
             return visible
         }
@@ -1001,7 +1007,8 @@ private final class Capture {
     }
 
     private func read(_ element: AXUIElement, depth: Int, inThread: Bool, inFooter: Bool,
-                      clamped: Bool = false, clipContainers: [AXUIElement] = []) throws -> Node? {
+                      clamped: Bool = false, clipContainers: [AXUIElement] = [],
+                      pinnedAbove: AXUIElement? = nil) throws -> Node? {
         guard let (info, descendants) = try metadata(element, depth: depth) else { return nil }
         var node = info
         var children = descendants
@@ -1071,7 +1078,8 @@ private final class Capture {
             guard active, !inFooter,
                   let source = Source(element, useMarker: node.isLink || node.isUserBubbleControl,
                                       clamped: clamped, headingDocument: heading ? selectionRoot : nil,
-                                      clipContainers: clipContainers, insets: host.isHermes ? Hermes.bubbleInsets(for: node) : NSEdgeInsets()) else { return nil }
+                                      clipContainers: clipContainers, pinnedAbove: pinnedAbove,
+                                      insets: host.isHermes ? Hermes.bubbleInsets(for: node) : NSEdgeInsets()) else { return nil }
             node.text = source.text
             sources[node.id] = source
             if host == .openCode && !children.isEmpty {
@@ -1111,7 +1119,8 @@ private final class Capture {
             }
             for child in children {
                 if let item = try read(child, depth: depth + 1, inThread: active,
-                                       inFooter: inFooter || node.isFooter, clamped: clamp, clipContainers: clips) {
+                                       inFooter: inFooter || node.isFooter, clamped: clamp,
+                                       clipContainers: clips, pinnedAbove: pinnedAbove) {
                     node.children.append(item)
                 }
             }
@@ -1210,7 +1219,8 @@ private extension Capture {
                     guard let element = elements[body.id] else { return nil }
                     let clip = candidate.clips[body.id].flatMap { elements[$0] }
                     return try pane.read(element, depth: 0, inThread: true, inFooter: false,
-                                         clamped: host == .devin && clip != nil, clipContainers: clip.map { [$0] } ?? [])
+                                         clamped: host == .devin && clip != nil, clipContainers: clip.map { [$0] } ?? [],
+                                         pinnedAbove: candidate.pinnedAboveBody[body.id].flatMap { elements[$0] })
                 }
             }
             if host == .t3Code {

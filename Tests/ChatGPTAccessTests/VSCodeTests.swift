@@ -179,7 +179,7 @@ private func panes(_ sessions: [Node]) -> [WebChatPane] {
     let second = group("second", [], [text("end", "Second.")])
     let request = row(0, "request", [markdown("original", [first, second], clickable: true)])
     for caption in ["🧭 First.", "Older revision."] {
-        var preview = markdown("preview", [group("visible", [], [text("label", caption)])])
+        var preview = markdown("preview", [group("visible", [], [text("label", caption), text("more", "…")])])
         preview.classes.insert("chat-request-has-more")
         let copy = row(0, "request", [preview], pinned: true)
         let chat = try #require(panes([session("panel", [request], pinned: copy)]).first)
@@ -187,6 +187,43 @@ private func panes(_ sessions: [Node]) -> [WebChatPane] {
         #expect(passage.message.text == "🧭 First.\nSecond.")
         #expect(passage.runs.map(\.sourceID) == [caption == "🧭 First." ? "label" : "start", "end"])
         #expect(passage.runs.last?.range.location == 10)
+        #expect(chat.pinnedAboveBody == ["original": "clone-0"])
         #expect(chat.clips == ["preview": "clone-0", "original": "row-0"])
+    }
+}
+
+@Test func vsCodeRetainsAuthoredPunctuationInPinnedOnlyPrompt() throws {
+    var preview = markdown("preview", [
+        group("visible", [], [text("label", "Wait…"), text("generated", "…")])
+    ])
+    preview.classes.insert("chat-request-has-more")
+    let copy = row(0, "request", [preview], pinned: true)
+    let reply = row(1, "response", [markdown("response", [text("value", "Ready.")])])
+    let chat = try #require(panes([session("panel", [reply], pinned: copy)]).first)
+    let messages = VSCode.transcript(chat.turns, streaming: false).passages.map(\.message.text)
+    #expect(messages == ["Wait…", "Ready."])
+}
+
+@Test func vsCodeReservesFloatingProgressOnlyWhilePopulatedAndVisible() throws {
+    let reply = row(1, "response", [markdown("response", [text("a", "One")])], loading: true)
+    let activity = group("spinner", ["chat-working-progress", "progress-container"], [
+        markdown("progress-text", [text("status", "Working")])
+    ])
+    for input in [true, false] {
+        for state in ["working", "hidden", "empty"] {
+            var chat = session("panel", [prompt(0), reply])
+            var slot = group("footer", ["chat-sticky-progress", "interactive-item-container"],
+                             state == "empty" ? [] : [activity])
+            if state == "hidden" { slot.classes.insert("hidden") }
+            if input {
+                chat.children[1].children.append(group("panel-footer", ["chat-input-persistent-content"], [slot]))
+            } else {
+                chat.children[0].children.append(slot)
+            }
+            let pane = try #require(panes([chat]).first)
+            #expect(pane.footer == (state == "working" ? "footer" : nil))
+            #expect(pane.streaming)
+            #expect(VSCode.transcript(pane.turns, streaming: true).passages.map(\.message.text) == ["Again?", "One"])
+        }
     }
 }

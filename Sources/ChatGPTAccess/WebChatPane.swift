@@ -42,6 +42,8 @@ struct WebChatPane {
     var completedReplies = Set<String>()
     var turns = [Transcript.Blocks]()
     var clips = [String: String]()
+    /// A preview can cover only part of its own multi-paragraph prompt.
+    var pinnedAboveBody = [String: String]()
 
     /// The pinned header spans the entire content width. A partially covered
     /// line can still contribute its visible lower portion.
