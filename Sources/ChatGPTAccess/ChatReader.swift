@@ -698,7 +698,11 @@ private final class Capture {
     private(set) var column: AXUIElement?
     var contentColumn: CGRect? {
         guard let frame = column?.frame else { return nil }
-        return host == .devin ? Devin.contentColumn(in: frame) : frame
+        switch host {
+        case .devin: return Devin.contentColumn(in: frame)
+        case .t3Code: return frame.insetBy(dx: 4, dy: 0)
+        default: return frame
+        }
     }
     private var hasHermesTurnColumn = false
     private var topInset: CGFloat = 0
@@ -828,7 +832,8 @@ private final class Capture {
         if host.isHermes { return try hermesPanes() }
         if host == .claude { return try claudePanes() }
         if host == .openCode { return try openCodePanes() }
-        if host == .devin { return try devinPanes() }
+        if host == .devin { return try webPanes(Devin.self) }
+        if host == .t3Code { return try webPanes(T3Code.self) }
         guard let node = try read(window, depth: 0, inThread: false, inFooter: false) else {
             throw ChatAccessError.busy
         }
@@ -924,6 +929,11 @@ private final class Capture {
             guard !Devin.excluded(node), !Devin.isEditor(node), !Devin.isRow(node),
                   role != "AXWebArea" else { return nil }
         }
+        if host == .t3Code {
+            guard !T3Code.excluded(node), !T3Code.isSpeaker(node), !T3Code.isComposer(node),
+                  role != "AXWebArea" else { return nil }
+            if node.classes == ["outline-none"] { node.classes.removeAll() }
+        }
         let heading = host == .openCode && role == "AXHeading"
         if host == .openCode {
             if node.isLink || node.identifier == "code-actions" || node.identifier == "turn-heading" { return nil }
@@ -1002,7 +1012,8 @@ private final class Capture {
                 || host.isHermes && node.classes.contains("sticky-human-clamp")
                 || host == .claude && node.classes.contains("cds-message-folded")
             var clips = clipContainers
-            if host == .openCode && role == "AXScrollArea" || host == .devin && Devin.isFence(node) {
+            if host == .openCode && role == "AXScrollArea" || host == .devin && Devin.isFence(node)
+                || host == .t3Code && T3Code.clips(node) {
                 clips.append(element)
             }
             for child in children {
@@ -1028,38 +1039,39 @@ private final class Capture {
 private extension Capture {
     /// Walk only structural metadata in the editor. Even within a message
     /// history, wait for an identified speaker and prose block before reading.
-    func devinPanes() throws -> [ChatPane: Scan] {
+    func webPanes(_ parser: any WebChatParser.Type) throws -> [ChatPane: Scan] {
         var elements = [String: AXUIElement]()
         func outline(_ element: AXUIElement, depth: Int, inWeb: Bool, composer: Bool) throws -> Node? {
             guard let (info, children) = try metadata(element, depth: depth) else { return nil }
             let web = info.role == "AXWebArea"
-            guard !web || !inWeb else { return nil }
+            guard !web || !inWeb, !info.isLink, info.role != "AXStaticText" else { return nil }
+            func labels() -> [String] {
+                ["AXDescription", "AXTitle"].compactMap { element.value($0) as? String }
+            }
             var node = info
-            if Devin.isEditor(node) {
+            if node.role == "AXButton" {
+                guard composer, let label = labels().first(where: parser.activeActions.contains) else { return nil }
+                node.text = label
+                return node
+            }
+            var input = composer
+            switch parser.identify(node, labels: labels) {
+            case .ignore: return nil
+            case .editor:
                 guard composer else { return nil }
                 elements[node.id] = element
                 return node
-            }
-            if node.role == "AXButton" {
-                guard composer, ["AXDescription", "AXTitle"].contains(where: {
-                    element.value($0) as? String == "Stop Devin"
-                }) else { return nil }
-                node.text = "Stop Devin"
+            case .body:
+                elements[node.id] = element
                 return node
+            case .speaker(let label): node.text = label
+            case .composer: input = true
+            case .container: break
             }
-            guard !Devin.excluded(node), !node.isLink, node.role != "AXStaticText" else { return nil }
             elements[node.id] = element
-            if Devin.isRow(node) {
-                guard let label = ["AXDescription", "AXTitle"].compactMap({ element.value($0) as? String })
-                    .first(where: { Devin.speaker($0, in: node) != nil }) else { return nil }
-                node.text = label
-            }
-            if !Devin.isProse(node) {
-                let input = composer || Devin.isComposer(node)
-                for child in children {
-                    if let item = try outline(child, depth: depth + 1, inWeb: web || inWeb, composer: input) {
-                        node.children.append(item)
-                    }
+            for child in children {
+                if let item = try outline(child, depth: depth + 1, inWeb: web || inWeb, composer: input) {
+                    node.children.append(item)
                 }
             }
             return node
@@ -1067,12 +1079,18 @@ private extension Capture {
         guard let root = try outline(window, depth: 0, inWeb: false, composer: false),
               let frame = window.frame else { throw ChatAccessError.noWindow }
         var panes = [ChatPane: Scan]()
-        for candidate in Devin.panes(in: root) {
+        for candidate in parser.panes(in: root) {
             guard let region = elements[candidate.viewport], let area = region.frame,
                   area.width > 1, area.height > 1, frame.intersects(area) else { continue }
-            let id: ChatPane = panes.isEmpty ? .main : .side(candidate.viewport)
+            let id: ChatPane = host == .devin && panes.isEmpty ? .main : .side(candidate.viewport)
             let pane = Capture(windowOf: self, region: region, pane: id)
             pane.container = elements[candidate.container]
+            // The overlay spans the pane. Only its centered button covers text.
+            if let overlay = candidate.jumpOverlay.flatMap({ elements[$0] }) {
+                pane.jumpControl = (overlay.value("AXChildren") as? [AXUIElement])?.first {
+                    $0.value("AXRole") as? String == "AXButton"
+                }
+            }
             pane.header = candidate.header.flatMap { elements[$0] }
             pane.topInset = candidate.topInset
             pane.footer = candidate.footer.flatMap { elements[$0] }
@@ -1087,7 +1105,15 @@ private extension Capture {
                                          clamped: clip != nil, clipContainers: clip.map { [$0] } ?? [])
                 }
             }
-            let transcript = Devin.transcript(turns, streaming: candidate.streaming, pane: id)
+            if host == .t3Code {
+                // LegendList can recycle list slots in a different order than
+                // the displayed messages. Keep AX order where clipped tops tie.
+                let tops = turns.compactMap { elements[$0.id]?.frame?.minY }
+                if tops.count == turns.count {
+                    turns = zip(turns, tops).sorted { $0.1 < $1.1 }.map(\.0)
+                }
+            }
+            let transcript = parser.transcript(turns, streaming: candidate.streaming, pane: id)
             pane.orderedPassages = transcript.passages
             panes[id] = Scan(capture: pane, transcript: transcript)
         }

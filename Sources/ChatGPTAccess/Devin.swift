@@ -1,21 +1,19 @@
 import Foundation
 
-/// A visible session can be the editor's chat, a tab, or one of several
-/// workspace panes. The composer can be outside the scroll view entirely.
-struct WebChatPane {
-    let viewport: String
-    var container: String
-    var column: String?
-    var header: String?
-    var topInset: CGFloat = 0
-    var footer: String?
-    var editors = [String]()
-    var streaming = false
-    var turns = [Transcript.Blocks]()
-    var clips = [String: String]()
-}
+enum Devin: WebChatParser {
+    static let activeActions: Set<String> = ["Stop Devin"]
 
-enum Devin {
+    static func identify(_ node: Node, labels: () -> [String]) -> WebChatElement {
+        if isEditor(node) { return .editor }
+        if excluded(node) { return .ignore }
+        if isRow(node) {
+            guard let label = labels().first(where: { speaker($0, in: node) != nil }) else { return .ignore }
+            return .speaker(label)
+        }
+        if isComposer(node) { return .composer }
+        return isProse(node) ? .body : .container
+    }
+
     static func excluded(_ node: Node) -> Bool {
         if node.isEditor || node.isControl && !node.isLink
             || node.excluded && node.subrole != "AXTabPanel" && node.subrole != "AXLandmarkComplementary" { return true }
@@ -115,7 +113,7 @@ enum Devin {
 
     private static func inspectComposer(_ node: Node, in pane: inout WebChatPane) {
         if isEditor(node) { pane.editors.append(node.id); return }
-        if node.role == "AXButton", node.text == "Stop Devin" { pane.streaming = true; return }
+        if node.role == "AXButton", activeActions.contains(node.text) { pane.streaming = true; return }
         guard !excluded(node), node.role != "AXWebArea", !isViewport(node) else { return }
         for child in node.children { inspectComposer(child, in: &pane) }
     }
@@ -213,34 +211,10 @@ enum Devin {
         return result
     }
 
-    // Keep consecutive inline runs together when Chromium omits the paragraph.
-    // A bare AXCodeStyleGroup at the top level would otherwise start a fence.
-    private static func paragraphs(_ body: Node) -> [Node] {
-        if body.role == "AXTable" { return [body] }
-        var blocks = [Node]()
-        var inline = [Node]()
-        func flush() {
-            guard let first = inline.first else { return }
-            blocks.append(Node(id: first.id, role: "AXGroup", children: inline))
-            inline.removeAll()
-        }
-        for child in body.children {
-            if child.role == "AXStaticText" || child.isLink
-                || child.subrole.hasSuffix("StyleGroup") && !child.isCodeBlock {
-                inline.append(child)
-            } else {
-                flush()
-                blocks.append(child)
-            }
-        }
-        flush()
-        return blocks
-    }
-
     static func transcript(_ turns: [Transcript.Blocks], streaming: Bool, pane: ChatPane = .main) -> Transcript {
         let messages = turns.map { turn in
             var result = turn
-            result.content = turn.content.map(markCode).flatMap(paragraphs)
+            result.content = turn.content.map(markCode).flatMap(WebChatPane.paragraphs)
             return result
         }
         return Transcript(turns: messages, streaming: streaming, pane: pane, excluding: excluded)

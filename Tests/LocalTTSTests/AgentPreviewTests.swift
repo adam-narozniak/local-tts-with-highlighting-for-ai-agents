@@ -29,6 +29,12 @@ import Testing
                               bubbleColor: NSColor(rgb: 0xebf3ff))
 }
 
+@Test(.enabled(if: ProcessInfo.processInfo.environment["LOCAL_TTS_PREVIEW_DIR"] != nil))
+@MainActor func previewT3Code() async throws {
+    try await renderAgentChat(.t3Code, filename: "T3Code.png", title: "T3 Code",
+                              background: NSColor(rgb: 0xfafafa), bubbleColor: NSColor(rgb: 0xeeeeef))
+}
+
 /// Render production overlays on the same synthetic exchange for each app.
 /// No host windows, selections or real conversations are captured.
 @MainActor private func renderAgentChat(_ app: ChatApp, filename: String, title: String = "",

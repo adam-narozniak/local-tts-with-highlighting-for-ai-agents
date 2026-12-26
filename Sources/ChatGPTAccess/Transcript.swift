@@ -320,6 +320,7 @@ struct Node: Sendable {
     /// buttons. Both own clicks, but their visible labels belong in speech.
     var isLink: Bool {
         if role == "AXLink" { return true }
+        if (role == "AXButton" || role == "AXPopUpButton") && classes.contains("chat-markdown-file-link") { return true }
         guard role == "AXButton" else { return false }
         if classes.isSuperset(of: ["inline-pill", "text-link"]) { return true }
         return classes.contains {

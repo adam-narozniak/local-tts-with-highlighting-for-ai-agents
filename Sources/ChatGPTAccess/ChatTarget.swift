@@ -7,6 +7,7 @@ public enum ChatApp: String, CaseIterable, Sendable {
     case claude = "com.anthropic.claudefordesktop"
     case openCode = "ai.opencode.desktop"
     case devin = "com.exafunction.windsurf"
+    case t3Code = "com.t3tools.t3code"
     case antigravity = "com.google.antigravity"
     case hermes = "com.nousresearch.hermes-bundled"
     case hermesDesktop = "com.nousresearch.hermes"

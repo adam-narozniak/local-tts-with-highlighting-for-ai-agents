@@ -111,6 +111,17 @@
    Devin Local session on 3.18.13 verified word targets, sentence bounds
    and link handling. Split chats use sanitized fixtures.
 
+   T3 Code (`com.t3tools.t3code`) and Devin share a metadata scan.
+   Each parser identifies the message bodies before the reader queries
+   their text. In T3, each `messages-timeline-scroll` owns its own
+   playback state. Prompts use the message bubble and replies require
+   the “T3 Code” speaker heading. The composer supplies the lower
+   viewport boundary and per-thread streaming state. List slots can be
+   recycled, so loaded rows are ordered by their screen positions.
+   A synthetic thread in an isolated 0.1.18 desktop profile exercised
+   both speakers, links, code, a table and scrolling without a provider
+   request. Split panes and streaming have fixture coverage.
+
    In Hermes Agent, discovery walks metadata inside the root web area to
    locate each visible chat surface (`bg-(--ui-chat-surface-background)` with
    `isolate` and `flex-col`) or group chat room surface, skipping hidden and
