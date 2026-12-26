@@ -1,0 +1,185 @@
+import Foundation
+
+/// A visible session can be the editor's chat, a tab, or one of several
+/// workspace panes. The composer can be outside the scroll view entirely.
+struct WebChatPane {
+    let viewport: String
+    var container: String
+    var column: String?
+    var header: String?
+    var topInset: CGFloat = 0
+    var footer: String?
+    var editors = [String]()
+    var streaming = false
+    var turns = [Transcript.Blocks]()
+    var clips = [String: String]()
+}
+
+enum Devin {
+    static func excluded(_ node: Node) -> Bool {
+        if node.isEditor || node.isControl && !node.isLink
+            || node.excluded && node.subrole != "AXTabPanel" && node.subrole != "AXLandmarkComplementary" { return true }
+        if ["AXApplicationDialog", "AXAlertDialog", "AXDocumentMath"].contains(node.subrole) { return true }
+        return !node.classes.isDisjoint(with: [
+            "hidden", "invisible", "[content-visibility:hidden]", "sr-only", "opacity-65",
+            "katex", "katex-mathml", "monaco-editor", "xterm", "terminal-wrapper",
+            "ws-onb-root"
+        ])
+    }
+
+    static func isEditor(_ node: Node) -> Bool {
+        node.isEditor || node.classes.isSuperset(of: ["notranslate", "caret-text-primary", "outline-none"])
+    }
+
+    static func isRow(_ node: Node) -> Bool {
+        node.role == "AXGroup" && node.classes.isSuperset(of: ["group/message-wrapper", "group/actions-host"])
+    }
+
+    static func speaker(_ label: String) -> ChatRole? {
+        switch label {
+        case "User message": .user
+        case "Devin message", "Devin Local message", "Cascade message": .assistant
+        default: nil
+        }
+    }
+
+    static func isProse(_ node: Node) -> Bool {
+        node.role == "AXGroup" && node.classes.isSuperset(of: ["prose-main", "prose-ds"])
+    }
+
+    static func isComposer(_ node: Node) -> Bool {
+        node.classes.contains("group/ticket-drop") || node.subrole == "AXLandmarkRegion"
+            && node.classes.isSuperset(of: ["pb-2", "pt-2"])
+    }
+
+    static func isViewport(_ node: Node) -> Bool {
+        node.role == "AXGroup" && node.classes.isSuperset(of: [
+            "overscroll-y-contain", "overflow-x-hidden", "[contain:layout_size]", "[overflow-anchor:none]"
+        ])
+    }
+
+    /// Associate siblings at their nearest common ancestor. Never donate an
+    /// editor or Stop button to a pane across a split or a hidden session.
+    static func panes(in window: Node) -> [WebChatPane] {
+        var result = [WebChatPane]()
+        func visit(_ node: Node, inWeb: Bool, topInset: CGFloat) -> [Node] {
+            let web = node.role == "AXWebArea"
+            guard !web || !inWeb, !excluded(node), !isEditor(node), !node.isLink else { return [] }
+            if inWeb, isComposer(node) { return [node] }
+            if inWeb, isViewport(node) {
+                guard let history = history(in: node) else { return [] }
+                var pane = WebChatPane(viewport: node.id, container: node.id, column: history.id, topInset: topInset)
+                collect(history, in: &pane)
+                result.append(pane)
+                return []
+            }
+            guard !isProse(node), !isRow(node) else { return [] }
+            let start = result.count
+            let inset = node.classes.compactMap { name -> CGFloat? in
+                let prefix = "[--chat-header-clearance:"
+                guard name.hasPrefix(prefix), name.hasSuffix("px]"),
+                      let value = Int(name.dropFirst(prefix.count).dropLast(3)), value >= 0 else { return nil }
+                return CGFloat(value)
+            }.first ?? topInset
+            let composers = node.children.flatMap { visit($0, inWeb: inWeb || web, topInset: inset) }
+            guard result.count > start else { return web ? [] : composers }
+            if result.count == start + 1, composers.count == 1, result[start].footer == nil {
+                result[start].container = node.id
+                result[start].footer = composers[0].id
+                inspectComposer(composers[0], in: &result[start])
+            }
+            return []
+        }
+        _ = visit(window, inWeb: false, topInset: 0)
+        return result
+    }
+
+    private static func history(in node: Node) -> Node? {
+        guard !excluded(node), !node.isLink, node.role != "AXWebArea", !isRow(node) else { return nil }
+        if node.classes.isSuperset(of: ["message-history", "@container/chat-history-container"]) { return node }
+        for child in node.children where !isViewport(child) {
+            if let history = history(in: child) { return history }
+        }
+        return nil
+    }
+
+    private static func inspectComposer(_ node: Node, in pane: inout WebChatPane) {
+        if isEditor(node) { pane.editors.append(node.id); return }
+        if node.role == "AXButton", node.text == "Stop Devin" { pane.streaming = true; return }
+        guard !excluded(node), node.role != "AXWebArea", !isViewport(node) else { return }
+        for child in node.children { inspectComposer(child, in: &pane) }
+    }
+
+    private static func collect(_ node: Node, in pane: inout WebChatPane) {
+        guard !excluded(node), !isEditor(node), !node.isLink, node.role != "AXWebArea",
+              !isComposer(node), !isViewport(node) else { return }
+        if node.classes.isSuperset(of: ["sticky", "top-0"]) { pane.header = node.id; return }
+        if isRow(node) {
+            guard let role = speaker(node.text) else { return }
+            var turn = Transcript.Blocks(id: node.id, role: role)
+            for child in node.children {
+                let split = role == .user && child.classes.isSuperset(of: ["flex", "min-w-0", "flex-col", "gap-1"])
+                collectBody(child, turn: &turn, clips: &pane.clips, split: split)
+            }
+            pane.turns.append(turn)
+            return
+        }
+        for child in node.children { collect(child, in: &pane) }
+    }
+
+    private static func collectBody(_ node: Node, turn: inout Transcript.Blocks, clips: inout [String: String],
+                                    inMessage: Bool = false, clip: String? = nil, split: Bool = false) {
+        guard !excluded(node), !isEditor(node), !isRow(node), !node.isLink, node.role != "AXWebArea",
+              !isComposer(node), !isViewport(node), !node.classes.contains("sticky") else { return }
+        if isProse(node) {
+            if inMessage {
+                turn.content.append(node)
+                clips[node.id] = clip
+            }
+            return
+        }
+        let body = node.classes.isSuperset(of: [
+            "relative", "min-w-0", "flex-1", "[overflow-wrap:anywhere]", "chat-default-tall-lines:leading-[22px]"
+        ])
+        let fold = node.classes.contains("group/collapsible")
+        let clipping = fold ? node.id : clip
+        let start = turn.content.count
+        for child in node.children {
+            // Prompt tables can break out of a bubble into a full-width sibling.
+            let table = split && child.classes == ["min-w-0"]
+            let wrapper = child.classes.contains("transcript-actions-anchor")
+                || child.classes.isSuperset(of: ["contents", "select-auto"])
+            collectBody(child, turn: &turn, clips: &clips, inMessage: inMessage || body || table,
+                        clip: clipping, split: split && wrapper)
+        }
+        // Chromium can flatten the prose div into the body or folding container.
+        if turn.content.count == start, body || inMessage && fold {
+            turn.content.append(node)
+            clips[node.id] = clipping
+        }
+    }
+
+    private static func markCode(_ node: Node) -> Node {
+        var result = node
+        if node.subrole == "AXPreformattedStyleGroup"
+            || node.subrole == "AXCodeStyleGroup" && node.classes.contains("block") {
+            result.classes.insert("code-block")
+        }
+        if node.classes.isSuperset(of: ["shiki-colors", "pl-5"]) {
+            result.classes.insert("cm-line")
+        }
+        result.children = node.children.map(markCode)
+        return result
+    }
+
+    static func transcript(_ turns: [Transcript.Blocks], streaming: Bool, pane: ChatPane = .main) -> Transcript {
+        let messages = turns.map { turn in
+            var result = turn
+            result.content = turn.content.map(markCode).flatMap { body in
+                body.children.allSatisfy { $0.role == "AXStaticText" || $0.isLink } ? [body] : body.children
+            }
+            return result
+        }
+        return Transcript(turns: messages, streaming: streaming, pane: pane, excluding: excluded)
+    }
+}

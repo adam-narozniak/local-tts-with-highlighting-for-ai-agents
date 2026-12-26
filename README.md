@@ -17,6 +17,7 @@ Settings and Quit. There is no separate reader window.
 | Hermes Agent | Direct messages, split chats and group rooms | 1.1.0 |
 | Claude Desktop | Chat and Code | Chat tested on 20.3155.1. Code has fixture coverage only. |
 | OpenCode Desktop | Session prompts and replies | 2.6.4 |
+| Devin Desktop | Chat prompts and replies | Devin Local tested on 3.18.13. Split chats have fixture coverage. |
 
 Looking for the browser extension? See
 [Local TTS with Highlighting for Chrome](https://github.com/adam-narozniak/local-tts-with-highlighting).
@@ -161,6 +162,10 @@ session timeline. In long sessions, scroll to an older message to load it
 before pressing Play. Tool activity, thinking, sidebar entries and drafts
 are excluded.
 
+In Devin Desktop, open a chat in the English interface. Local TTS reads
+prompts and replies in the message history. It skips tool output, drafts,
+editor files and unrelated embedded views.
+
 In Antigravity, Local TTS recognizes the English speaker labels “You said”
 and “Agent said” in both conversations. It reads visible inline link
 captions and leaves their clicks to Antigravity. Sidebar entries, file
@@ -299,6 +304,7 @@ and Homebrew Cask formula, see [docs/release.md](docs/release.md) and run
   visible message in the frontmost supported chat. To target a specific app
   directly, set `LOCAL_TTS_LIVE_APP=com.anthropic.claudefordesktop`,
   `LOCAL_TTS_LIVE_APP=ai.opencode.desktop`,
+  `LOCAL_TTS_LIVE_APP=com.exafunction.windsurf`,
   `LOCAL_TTS_LIVE_APP=com.google.antigravity` or
   `LOCAL_TTS_LIVE_APP=com.nousresearch.hermes-bundled` (or
   `com.nousresearch.hermes` for unbundled builds) as well.

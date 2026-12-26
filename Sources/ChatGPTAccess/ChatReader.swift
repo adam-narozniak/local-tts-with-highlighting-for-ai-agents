@@ -286,7 +286,7 @@ private final class PaneReader {
         let result = scrollingHighlight.resolve(spoken, in: passage, viewport: viewport) { id, range in
             // Collapsed quotes need their live clipping frame. They cannot
             // use the unrestricted, translated sentence cache.
-            guard let source = sample.capture.sources[id], !source.clamped, source.horizontalScroll == nil,
+            guard let source = sample.capture.sources[id], !source.clamped, source.clipContainer == nil,
                   sample.text(id) != nil else { return nil }
             return source.bounds(range)
         }
@@ -616,14 +616,14 @@ private final class Capture {
         let text: String
         let useMarker: Bool
         let headingDocument: AXUIElement?
-        let horizontalScroll: AXUIElement?
+        let clipContainer: AXUIElement?
         let leadingIcon: Bool
         let clamped: Bool
         let insets: NSEdgeInsets
 
         init?(_ element: AXUIElement, useMarker: Bool, clamped: Bool, headingDocument: AXUIElement? = nil,
-              horizontalScroll: AXUIElement? = nil, insets: NSEdgeInsets = NSEdgeInsets()) {
-            self.horizontalScroll = horizontalScroll
+              clipContainer: AXUIElement? = nil, insets: NSEdgeInsets = NSEdgeInsets()) {
+            self.clipContainer = clipContainer
             self.headingDocument = headingDocument
             self.clamped = clamped
             self.insets = insets
@@ -651,7 +651,7 @@ private final class Capture {
         // returning glyphs underneath the expand button and the next paragraph.
         func render(_ text: String, range: NSRange, frame: CGRect, viewport: CGRect) -> RenderedText? {
             var visible = clamped ? viewport.intersection(frame) : viewport
-            if let scroll = horizontalScroll?.frame { visible = visible.intersection(scroll) }
+            if let scroll = clipContainer?.frame { visible = visible.intersection(scroll) }
             return RenderedText(in: text, range: range, viewport: visible, bounds: bounds)
         }
 
@@ -688,6 +688,7 @@ private final class Capture {
     private(set) var transcriptContent: AXUIElement?
     private(set) var column: AXUIElement?
     private var hasHermesTurnColumn = false
+    private var topInset: CGFloat = 0
     private var header: AXUIElement?
     private var footer: AXUIElement?
     private(set) var jumpControl: AXUIElement?
@@ -750,6 +751,10 @@ private final class Capture {
             clipped = host.isHermes ? Hermes.clip(clipped, before: box)
                                     : Antigravity.clip(clipped, before: box)
         }
+        if topInset > 0 {
+            let covered = max(0, regionFrame.minY + topInset - clipped.minY)
+            clipped = clipped.divided(atDistance: covered, from: .minYEdge).remainder
+        }
         if let top = header?.frame, top.intersects(clipped) {
             clipped = clipped.divided(atDistance: top.maxY - clipped.minY, from: .minYEdge).remainder
         } else if host.isHermes {
@@ -810,6 +815,7 @@ private final class Capture {
         if host.isHermes { return try hermesPanes() }
         if host == .claude { return try claudePanes() }
         if host == .openCode { return try openCodePanes() }
+        if host == .devin { return try devinPanes() }
         guard let node = try read(window, depth: 0, inThread: false, inFooter: false) else {
             throw ChatAccessError.busy
         }
@@ -896,11 +902,15 @@ private final class Capture {
     }
 
     private func read(_ element: AXUIElement, depth: Int, inThread: Bool, inFooter: Bool,
-                      clamped: Bool = false, horizontalScroll: AXUIElement? = nil) throws -> Node? {
+                      clamped: Bool = false, clipContainer: AXUIElement? = nil) throws -> Node? {
         guard let (info, descendants) = try metadata(element, depth: depth) else { return nil }
         var node = info
         var children = descendants
         let role = node.role
+        if host == .devin {
+            guard !Devin.excluded(node), !Devin.isEditor(node), !Devin.isRow(node),
+                  role != "AXWebArea" else { return nil }
+        }
         let heading = host == .openCode && role == "AXHeading"
         if host == .openCode {
             if node.isLink || node.identifier == "code-actions" || node.identifier == "turn-heading" { return nil }
@@ -947,7 +957,7 @@ private final class Capture {
             guard active, !inFooter,
                   let source = Source(element, useMarker: node.isLink || node.isUserBubbleControl,
                                       clamped: clamped, headingDocument: heading ? selectionRoot : nil,
-                                      horizontalScroll: horizontalScroll, insets: host.isHermes ? Hermes.bubbleInsets(for: node) : NSEdgeInsets()) else { return nil }
+                                      clipContainer: clipContainer, insets: host.isHermes ? Hermes.bubbleInsets(for: node) : NSEdgeInsets()) else { return nil }
             node.text = source.text
             sources[node.id] = source
             if host == .openCode && !children.isEmpty {
@@ -978,10 +988,10 @@ private final class Capture {
                 || host == .chatGPT && node.classes.contains { $0.hasPrefix("line-clamp-") }
                 || host.isHermes && node.classes.contains("sticky-human-clamp")
                 || host == .claude && node.classes.contains("cds-message-folded")
-            let scroll = host == .openCode && role == "AXScrollArea" ? element : horizontalScroll
+            let scroll = host == .openCode && role == "AXScrollArea" ? element : clipContainer
             for child in children {
                 if let item = try read(child, depth: depth + 1, inThread: active,
-                                       inFooter: inFooter || node.isFooter, clamped: clamp, horizontalScroll: scroll) {
+                                       inFooter: inFooter || node.isFooter, clamped: clamp, clipContainer: scroll) {
                     node.children.append(item)
                 }
             }
@@ -997,6 +1007,74 @@ private final class Capture {
 }
 
 private extension Capture {
+    /// Walk only structural metadata in the editor. Even within a message
+    /// history, wait for an identified speaker and prose block before reading.
+    func devinPanes() throws -> [ChatPane: Scan] {
+        var elements = [String: AXUIElement]()
+        func outline(_ element: AXUIElement, depth: Int, inWeb: Bool, composer: Bool) throws -> Node? {
+            guard let (info, children) = try metadata(element, depth: depth) else { return nil }
+            let web = info.role == "AXWebArea"
+            guard !web || !inWeb else { return nil }
+            var node = info
+            if Devin.isEditor(node) {
+                guard composer else { return nil }
+                elements[node.id] = element
+                return node
+            }
+            if node.role == "AXButton" {
+                guard composer, ["AXDescription", "AXTitle"].contains(where: {
+                    element.value($0) as? String == "Stop Devin"
+                }) else { return nil }
+                node.text = "Stop Devin"
+                return node
+            }
+            guard !Devin.excluded(node), !node.isLink, node.role != "AXStaticText" else { return nil }
+            elements[node.id] = element
+            if Devin.isRow(node) {
+                guard let label = ["AXDescription", "AXTitle"].compactMap({ element.value($0) as? String })
+                    .first(where: { Devin.speaker($0) != nil }) else { return nil }
+                node.text = label
+            }
+            if !Devin.isProse(node) {
+                let input = composer || Devin.isComposer(node)
+                for child in children {
+                    if let item = try outline(child, depth: depth + 1, inWeb: web || inWeb, composer: input) {
+                        node.children.append(item)
+                    }
+                }
+            }
+            return node
+        }
+        guard let root = try outline(window, depth: 0, inWeb: false, composer: false),
+              let frame = window.frame else { throw ChatAccessError.noWindow }
+        var panes = [ChatPane: Scan]()
+        for candidate in Devin.panes(in: root) {
+            guard let region = elements[candidate.viewport], let area = region.frame,
+                  area.width > 1, area.height > 1, frame.intersects(area) else { continue }
+            let id: ChatPane = panes.isEmpty ? .main : .side(candidate.viewport)
+            let pane = Capture(windowOf: self, region: region, pane: id)
+            pane.container = elements[candidate.container]
+            pane.header = candidate.header.flatMap { elements[$0] }
+            pane.topInset = candidate.topInset
+            pane.footer = candidate.footer.flatMap { elements[$0] }
+            pane.column = candidate.column.flatMap { elements[$0] }
+            pane.editors = candidate.editors.compactMap { elements[$0] }
+            var turns = candidate.turns
+            for index in turns.indices {
+                turns[index].content = try turns[index].content.compactMap { body in
+                    guard let element = elements[body.id] else { return nil }
+                    let clip = candidate.clips[body.id].flatMap { elements[$0] }
+                    return try pane.read(element, depth: 0, inThread: true, inFooter: false,
+                                         clamped: clip != nil, clipContainer: clip)
+                }
+            }
+            let transcript = Devin.transcript(turns, streaming: candidate.streaming, pane: id)
+            pane.orderedPassages = transcript.passages
+            panes[id] = Scan(capture: pane, transcript: transcript)
+        }
+        return panes
+    }
+
     /// Fetch only structural keys outside a timeline. Within it, descend
     /// into the exact prompt or Markdown body for each supported row.
     func openCodePanes() throws -> [ChatPane: Scan] {

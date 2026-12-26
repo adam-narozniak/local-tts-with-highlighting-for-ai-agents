@@ -3,7 +3,8 @@
 ## From chat to audio
 
 1. **ChatGPTAccess** accepts exactly `com.openai.codex`, `com.openai.chat`,
-   `com.anthropic.claudefordesktop`, `ai.opencode.desktop`, `com.google.antigravity`,
+   `com.anthropic.claudefordesktop`, `ai.opencode.desktop`,
+   `com.exafunction.windsurf`, `com.google.antigravity`,
    `com.nousresearch.hermes-bundled` and
    `com.nousresearch.hermes`. Each `ChatTarget` combines the app identity
    with its process ID. A change of target discards old captures, pending
@@ -97,6 +98,16 @@
    shows Stop, the reader waits for a missing streaming reply to return.
    The native paragraph retains its UTF-16 link ranges across refreshes.
    Hosts without a stable session key still require overlapping message IDs.
+
+   Devin Desktop retains the Windsurf bundle ID `com.exafunction.windsurf`.
+   Inside `message-history`, the reader identifies `group/message-wrapper`
+   rows by their “User message” and “Devin message” Accessibility labels.
+   Chromium can flatten the Markdown container, leaving paragraphs
+   directly inside the message body. The folding container limits
+   highlights to visible lines. Tool output, drafts, editor content and
+   unrelated embedded views stay outside the transcript. A signed-in
+   Devin Local session on 3.18.13 verified word targets, sentence bounds
+   and link handling. Split chats use sanitized fixtures.
 
    In Hermes Agent, discovery walks metadata inside the root web area to
    locate each visible chat surface (`bg-(--ui-chat-surface-background)` with

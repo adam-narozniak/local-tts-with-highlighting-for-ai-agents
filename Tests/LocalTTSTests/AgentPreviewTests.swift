@@ -23,6 +23,12 @@ import Testing
                               background: NSColor(rgb: 0xfdfdfc), bubbleColor: NSColor(rgb: 0xf3f3f1))
 }
 
+@Test(.enabled(if: ProcessInfo.processInfo.environment["LOCAL_TTS_PREVIEW_DIR"] != nil))
+@MainActor func previewDevin() async throws {
+    try await renderAgentChat(.devin, filename: "Devin.png", title: "Devin Desktop",
+                              bubbleColor: NSColor(rgb: 0xebf3ff))
+}
+
 /// Render production overlays on the same synthetic exchange for each app.
 /// No host windows, selections or real conversations are captured.
 @MainActor private func renderAgentChat(_ app: ChatApp, filename: String, title: String = "",
