@@ -195,6 +195,14 @@ private final class PaneReader {
         guard !messages.isEmpty else { return [:] }
         let layout = MessageAnchors(viewport: sample.viewport, column: sample.capture.contentColumn)
         var rows = firstLines(messages, in: sample, layout: layout, checkMovement: checkMovement)
+        if sample.capture.usesSpeakerRows {
+            for message in messages {
+                guard let line = rows[message.id] else { continue }
+                let label = sample.capture.speakerLabels[message.id]?.frame
+                if message.role == .assistant && label == nil { rows[message.id] = nil; continue }
+                rows[message.id] = Kiro.anchor(for: line, label: label, in: sample.viewport)
+            }
+        }
         if let handle = sample.capture.timelineRail?.handle?.frame {
             rows = rows.filter {
                 MessageAnchors.buttonFrame(for: $0.value, in: sample.viewport, allowNarrow: true, avoiding: handle) != nil
@@ -791,11 +799,13 @@ private final class Capture {
         }
     }
 
+    private(set) var speakerLabels = [String: AXUIElement]()
     private(set) var timelineRail: TimelineRail?
     private(set) var jumpControl: AXUIElement?
     private var remainingNodes = 12_000
     private let pid: pid_t
     private let host: ChatApp
+    var usesSpeakerRows: Bool { host == .kiro }
     private var legacy: Bool { host == .legacyChatGPT }
     let allowsProjection: Bool
     private var editors: [AXUIElement] = []
@@ -920,6 +930,7 @@ private final class Capture {
         if host == .devin { return try webPanes(Devin.self) }
         if host == .t3Code { return try webPanes(T3Code.self) }
         if host == .cursor { return try webPanes(Cursor.self) }
+        if host == .kiro { return try webPanes(Kiro.self) }
         if host == .vsCode { return try webPanes(VSCode.self) }
         guard let node = try read(window, depth: 0, inThread: false, inFooter: false) else {
             throw ChatAccessError.busy
@@ -983,6 +994,8 @@ private final class Capture {
     }
 
     private func nodeID(_ element: AXUIElement, chromeID: AnyObject?) -> String {
+        // Each out-of-process webview numbers Chromium nodes independently.
+        if host == .kiro { return "\(pid):\(CFHash(element))" }
         let key = chromeID as? String ?? String(CFHash(element))
         return "\(pid):\(key)"
     }
@@ -1013,6 +1026,13 @@ private final class Capture {
         var node = info
         var children = descendants
         let role = node.role
+        if host == .kiro {
+            if node.classes.contains("kiro-markdown-file-path") {
+                node = Node(id: node.id, role: "AXLink")
+            }
+            guard !Kiro.excluded(node), role != "AXWebArea" else { return nil }
+            if Kiro.code(node) { node.classes.insert("block") }
+        }
         if host == .vsCode {
             guard !VSCode.excluded(node), !VSCode.usesIdentifier(node), role != "AXWebArea" else { return nil }
         }
@@ -1114,6 +1134,7 @@ private final class Capture {
             if host == .openCode && role == "AXScrollArea" || host == .devin && Devin.isFence(node)
                 || host == .t3Code && T3Code.clips(node)
                 || host == .cursor && Cursor.clips(node)
+                || host == .kiro && Kiro.clips(node)
                 || host == .vsCode && VSCode.clips(node) {
                 clips.append(element)
             }
@@ -1126,7 +1147,7 @@ private final class Capture {
             }
         }
         if host == .openCode { OpenCode.normalize(&node) }
-        if host == .devin {
+        if host == .devin || host == .kiro {
             Devin.groupCodeLines(in: &node) { sources[$0]?.bounds(NSRange(location: 0, length: 1)) }
         }
         if nativeScroll {
@@ -1146,9 +1167,13 @@ private extension Capture {
         func outline(_ element: AXUIElement, depth: Int, inWeb: Bool, composer: Bool) throws -> Node? {
             guard let (info, children) = try metadata(element, depth: depth) else { return nil }
             let web = info.role == "AXWebArea"
-            guard !web || !inWeb, !info.isLink, info.role != "AXStaticText" else { return nil }
+            guard !info.isLink, info.role != "AXStaticText" else { return nil }
+            if web && inWeb {
+                guard host == .kiro, Kiro.isAgentFrame(element.value("AXURL") as? URL) else { return nil }
+            }
             func labels() -> [String] {
-                ["AXDescription", "AXTitle"].compactMap { element.value($0) as? String }
+                let names = host == .kiro ? ["AXDescription", "AXTitle", "AXHelp"] : ["AXDescription", "AXTitle"]
+                return names.compactMap { element.value($0) as? String }
             }
             var node = info
             if parser.usesIdentifier(node) {
@@ -1193,7 +1218,8 @@ private extension Capture {
         guard let root = try outline(window, depth: 0, inWeb: false, composer: false),
               let frame = window.frame else { throw ChatAccessError.noWindow }
         var panes = [ChatPane: Scan]()
-        for candidate in parser.panes(in: root) {
+        let candidates = host == .kiro ? Kiro.panes(in: root, frame: { elements[$0]?.frame }) : parser.panes(in: root)
+        for candidate in candidates {
             guard let region = elements[candidate.viewport], let area = region.frame,
                   area.width > 1, area.height > 1, frame.intersects(area) else { continue }
             let id: ChatPane = host == .devin && panes.isEmpty ? .main : .side(candidate.viewport)
@@ -1202,6 +1228,7 @@ private extension Capture {
             pane.gutterControls = candidate.gutterControls.compactMap { elements[$0] }
             pane.pinnedAbove = candidate.pinnedAbove.compactMapValues { elements[$0] }
             pane.stickyMessageIDs = candidate.stickyPrompts
+            pane.speakerLabels = candidate.speakerLabels.compactMapValues { elements[$0] }
             pane.timelineRail = candidate.timelineRail.flatMap { elements[$0] }.map(TimelineRail.init)
             // Some hosts expose only the button, others a full-width overlay.
             if let overlay = candidate.jumpOverlay.flatMap({ elements[$0] }) {

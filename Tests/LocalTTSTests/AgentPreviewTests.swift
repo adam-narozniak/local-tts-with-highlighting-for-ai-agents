@@ -42,6 +42,12 @@ import Testing
 }
 
 @Test(.enabled(if: ProcessInfo.processInfo.environment["LOCAL_TTS_PREVIEW_DIR"] != nil))
+@MainActor func previewKiro() async throws {
+    try await renderAgentChat(.kiro, filename: "Kiro.png",
+                              bubbleColor: NSColor(rgb: 0xf1edfa))
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["LOCAL_TTS_PREVIEW_DIR"] != nil))
 @MainActor func previewVSCode() async throws {
     try await renderAgentChat(.vsCode, filename: "VSCode.png", title: "VS Code",
                               bubbleColor: NSColor(rgb: 0xf0f3f6))
@@ -58,12 +64,14 @@ import Testing
     let width: CGFloat = switch app {
     case .devin, .cursor: 736
     case .vsCode: 786
+    case .kiro: 620
     default: 930
     }
-    let size = CGSize(width: width, height: 310)
+    let size = CGSize(width: width, height: app == .kiro ? 340 : 310)
     let canvas = CGRect(origin: .zero, size: size)
-    let viewport = canvas.divided(atDistance: app == .cursor || app == .vsCode ? 72 : 56, from: .minYEdge).remainder
+    let viewport = canvas.divided(atDistance: [ChatApp.cursor, .vsCode, .kiro].contains(app) ? 72 : 56, from: .minYEdge).remainder
     let column = switch app {
+    case .kiro: viewport.insetBy(dx: 8, dy: 0)
     case .vsCode: VSCode.contentColumn(in: viewport)
     case .devin: Devin.contentColumn(in: viewport)
     case .cursor: Cursor.contentColumn(in: viewport)
@@ -84,7 +92,8 @@ import Testing
                                         attributes: regular)
     lead.addAttribute(.font, value: NSFont.systemFont(ofSize: 14, weight: .semibold),
                       range: (lead.string as NSString).range(of: "stable scroll anchor"))
-    let leadBox = CGRect(x: column.minX + 8, y: 166, width: lead.size().width, height: 17)
+    let leadBox = CGRect(x: app == .kiro ? column.minX : column.minX + 8, y: app == .kiro ? 196 : 166,
+                         width: lead.size().width, height: 17)
     let steps = [
         "Save the ID of the first visible message and its distance from the top of the list.",
         "Insert the earlier messages without changing existing IDs.",
@@ -93,15 +102,24 @@ import Testing
     let reply = ([lead.string] + steps).joined(separator: "\n")
     let messages = [ChatMessage(id: "prompt", role: .user, text: prompt),
                     ChatMessage(id: "reply", role: .assistant, text: reply)]
-    let anchors = MessageAnchors(viewport: viewport, column: column).visible(in: messages) {
+    var anchors = MessageAnchors(viewport: viewport, column: column).visible(in: messages) {
         $0.role == .user ? userBox : leadBox
+    }
+    let speaker = CGRect(x: 50, y: 151, width: 28, height: 20)
+    if app == .kiro {
+        anchors["prompt"] = Kiro.anchor(for: userBox, label: nil, in: viewport)
+        anchors["reply"] = Kiro.anchor(for: leadBox, label: speaker, in: viewport)
     }
     func buttonFrame(_ id: String) throws -> CGRect {
         let anchor = try #require(anchors[id])
         return try #require(MessageButton.frame(for: anchor, in: viewport, allowNarrow: app.allowsNarrowButtons))
     }
     let play = try buttonFrame("prompt"), pause = try buttonFrame("reply")
-    #expect(play.midX == pause.midX && pause.maxX <= column.minX)
+    if app == .kiro {
+        #expect(pause.minX > speaker.maxX && pause.maxY < leadBox.minY && play.maxX < userBox.minX)
+    } else {
+        #expect(play.midX == pause.midX && pause.maxX <= column.minX)
+    }
     let strip = try #require(TransportLayout.frame(in: viewport, app: app))
     #expect(strip.midX == column.midX)
 
@@ -134,7 +152,7 @@ import Testing
 
     let rows = steps.enumerated().map { index, text in
         let line = NSAttributedString(string: text, attributes: regular)
-        let rect = CGRect(x: leadBox.minX + 20, y: 204 + CGFloat(index) * 24, width: line.size().width, height: 17)
+        let rect = CGRect(x: leadBox.minX + 20, y: leadBox.minY + 38 + CGFloat(index) * 24, width: line.size().width, height: 17)
         return (line, appKit(rect))
     }
     let (active, box) = rows[1]
@@ -174,6 +192,13 @@ import Testing
     NSColor(white: 0.9, alpha: 1).setStroke()
     bubble.stroke()
     question.draw(at: appKit(userBox).origin)
+    if app == .kiro {
+        NSColor(rgb: 0x7355dc).setFill()
+        NSBezierPath(ovalIn: appKit(CGRect(x: 14, y: 149, width: 24, height: 24))).fill()
+        ("Kiro" as NSString).draw(at: appKit(speaker).origin, withAttributes: [
+            .font: NSFont.systemFont(ofSize: 14, weight: .semibold), .foregroundColor: NSColor(rgb: 0x26202e)
+        ])
+    }
     lead.draw(at: appKit(leadBox).origin)
     for (index, row) in rows.enumerated() {
         ("\(index + 1)." as NSString).draw(at: CGPoint(x: leadBox.minX, y: row.1.minY), withAttributes: regular)

@@ -21,6 +21,7 @@ Settings and Quit. There is no separate reader window.
 | T3 Code (Beta) | Thread prompts and replies | Synthetic thread in the 0.1.18 desktop app. |
 | Cursor | Agent chat prompts and replies | Synthetic messages in 2.4.21 and Electron fixtures. |
 | Visual Studio Code | Integrated Chat and Chat Editor | Imported sessions and an offline streaming participant in 1.148.0. |
+| Kiro IDE | Session prompts and replies | Kiro Free on 1.7.76 and offline renderer fixtures. |
 
 Looking for the browser extension? See
 [Local TTS with Highlighting for Chrome](https://github.com/adam-narozniak/local-tts-with-highlighting).
@@ -184,6 +185,11 @@ In VS Code, open the Chat view or a Chat Editor. Each pane has separate
 playback. Scroll to older messages to load them. Clickable prompts stay
 editable. Tools, thinking, files, unsent drafts and code blocks rendered
 as embedded Monaco editors are excluded. Inline code remains readable.
+
+In Kiro, open the agent chat. The reply's Play button sits beside the
+Kiro label. Scroll back to the label if it has moved out of view. The
+reader skips reasoning, tool panels, checkpoints and usage details.
+Only messages loaded in the session are available.
 
 In Antigravity, Local TTS recognizes the English speaker labels “You said”
 and “Agent said” in both conversations. It reads visible inline link

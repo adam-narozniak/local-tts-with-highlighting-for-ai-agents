@@ -31,6 +31,7 @@ struct WebChatPane {
     var header: String?
     var jumpOverlay: String?
     var timelineRail: String?
+    var speakerLabels = [String: String]()
     var gutterControls = [String]()
     var topInset: CGFloat = 0
     var footer: String?

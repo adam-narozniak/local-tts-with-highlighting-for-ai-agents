@@ -16,7 +16,7 @@ enum TransportLayout {
         // chat width doesn't request another move on every layout pass.
         let x = (viewport.midX - width / 2).rounded(.down)
         // Leave the entire pinned prompt visible in editor chat panes.
-        let clearance: CGFloat = app == .cursor || app == .vsCode ? height : 42
+        let clearance: CGFloat = app == .cursor || app == .vsCode || app == .kiro ? height : 42
         return CGRect(x: x, y: viewport.minY - clearance, width: width, height: height)
     }
 }

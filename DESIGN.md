@@ -144,6 +144,19 @@
    Tests used imported synthetic chat JSON and an offline development
    participant in an isolated 1.148.0 profile. Neither is required at runtime.
 
+   Kiro embeds its agent in a pair of nested webviews. Discovery checks
+   the `vscode-webview` URL for the built-in `kiro.kiroAgent` extension
+   before entering either frame. Chromium reuses numeric node IDs across
+   these renderers, so the reader uses the process and native AX element
+   identity. Kiro 1.7.76 exposes Markdown paragraphs as direct timeline
+   children. The reader uses the checkpoint, speaker label, message actions
+   and bubble alignment to group these paragraphs. The input controls
+   indicate a running reply. The eight-point text margin leaves no room
+   for Play, so replies use the space after the speaker label. To verify,
+   use an empty folder and two sample prompts long enough to show a
+   scrollbar. Check that the first turn remains available as the second
+   reply grows and that the list and code line breaks survive scrolling.
+
    In Hermes Agent, discovery walks metadata inside the root web area to
    locate each visible chat surface (`bg-(--ui-chat-surface-background)` with
    `isolate` and `flex-col`) or group chat room surface, skipping hidden and

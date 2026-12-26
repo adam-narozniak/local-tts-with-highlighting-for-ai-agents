@@ -71,7 +71,14 @@ private func checkPositions(_ chat: ChatReader, snapshot: ChatSnapshot, pane: Ch
                   let box = sample.word.first else { continue }
             #expect(sample.viewport.contains(box))
             if sentence != nil { #expect(sample.sentence.contains { $0.intersects(box) }) }
-            #expect(Set(sample.anchors.values.map(\.minX)).count <= 1)
+            if chat.target.app == .kiro {
+                for line in sample.anchors.values {
+                    let panel = MessageAnchors.buttonFrame(for: line, in: sample.viewport, allowNarrow: true)
+                    #expect(panel?.intersects(box) != true)
+                }
+            } else {
+                #expect(Set(sample.anchors.values.map(\.minX)).count <= 1)
+            }
             let center = CGPoint(x: box.midX, y: box.midY)
             if let hit = await chat.word(at: center, in: snapshot.messages, pane: pane),
                hit.id == message.id, NSLocationInRange(hit.offset, source.range) {
