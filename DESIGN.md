@@ -3,7 +3,8 @@
 ## From chat to audio
 
 1. **ChatGPTAccess** accepts exactly `com.openai.codex`, `com.openai.chat`,
-   `com.google.antigravity`, `com.nousresearch.hermes-bundled` and
+   `com.anthropic.claudefordesktop`, `com.google.antigravity`,
+   `com.nousresearch.hermes-bundled` and
    `com.nousresearch.hermes`. Each `ChatTarget` combines the app identity
    with its process ID. A change of target discards old captures, pending
    requests, cursor tracking, overlays and playback before discovery begins.
@@ -62,6 +63,21 @@
    The optional `livePlainTextWordTargets` test starts from visible spoken
    words and checks each center against the seek result. This catches
    misses that sampling only successful pointer hits would hide.
+
+   Claude Desktop exposes each session under a `dframe-pane`. Discovery
+   outlines the top-level web areas and ignores navigation and embedded
+   views. Chat uses a feed (`AXApplicationGroup`) with `AXDocumentArticle`
+   rows. The hidden English speaker heading identifies the role. Only
+   `cds-message-bubble` and response prose supply text, never the heading
+   summary. The article ID stays fixed when a streaming paragraph changes.
+   Each pane owns its editor handles, Stop state and header. The Chat
+   header overlays the feed, so it clips both hit testing and highlighting.
+   Code uses a virtual scroller and can expose a prompt as an
+   `epitaxy-user-turn` or separate pre-wrapped paragraphs. Code blocks use
+   the same UTF-16 mapping as the other hosts. Tool and approval cards,
+   composer drafts and MathML are excluded. Test the sanitized layouts
+   with `swift test --filter claude`. The Code layout is based on the
+   installed renderer and fixtures. Only Chat was verified in a live session.
 
    In Hermes Agent, discovery walks metadata inside the root web area to
    locate each visible chat surface (`bg-(--ui-chat-surface-background)` with
@@ -553,7 +569,7 @@ desktop UI changes. The shared source map reduces information opacity
 ## Data handling
 
 Accessibility is a broad macOS permission. The app directs its reading
-queries to the selected ChatGPT, Antigravity or Hermes Agent process. It checks focus to decide when to
+queries to the selected supported app process. It checks focus to decide when to
 show controls. The scroll monitor checks positions and motion in the
 conversation area while that chat is active. It stores no event history.
 During an active or paused reading, the app observes left

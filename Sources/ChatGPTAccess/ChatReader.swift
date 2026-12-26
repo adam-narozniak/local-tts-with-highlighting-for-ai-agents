@@ -7,7 +7,7 @@ public enum ChatAccessError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .permission: "Allow Accessibility access to read messages."
-        case .notRunning: "Open a conversation in ChatGPT, Antigravity or Hermes Agent."
+        case .notRunning: "Open a conversation in a supported desktop app."
         case .noWindow: "Open a conversation in the active chat window."
         case .busy: "The chat app isn’t responding. Try again in a moment."
         }
@@ -764,6 +764,7 @@ private final class Capture {
         if host == .chatGPT { return try chatGPTPanes() }
         if host == .antigravity { return try antigravityPanes() }
         if host.isHermes { return try hermesPanes() }
+        if host == .claude { return try claudePanes() }
         guard let node = try read(window, depth: 0, inThread: false, inFooter: false) else {
             throw ChatAccessError.busy
         }
@@ -853,6 +854,9 @@ private final class Capture {
         guard let (info, children) = try metadata(element, depth: depth) else { return nil }
         var node = info
         let role = node.role
+        if host == .claude {
+            if Claude.excluded(node) || node.classes.contains("sr-only") { return nil }
+        }
         if host == .antigravity && Antigravity.excluded(node) { return nil }
         if host.isHermes && Hermes.excluded(node) { return nil }
         if host == .chatGPT || host == .legacyChatGPT, node.subrole == "AXLandmarkBanner" { header = element }
@@ -923,6 +927,67 @@ private final class Capture {
 }
 
 private extension Capture {
+    /// Two phases keep AXValue queries confined to approved message bodies.
+    /// The outline contains roles, classes and speaker/stop metadata only.
+    func claudePanes() throws -> [ChatPane: Scan] {
+        var elements = [String: AXUIElement]()
+        func outline(_ element: AXUIElement, depth: Int, inWeb: Bool) throws -> Node? {
+            guard let (info, children) = try metadata(element, depth: depth) else { return nil }
+            var node = info
+            let web = node.role == "AXWebArea"
+            if web {
+                guard !inWeb else { return nil }
+            } else if node.isEditor {
+                elements[node.id] = element
+                return node
+            } else if node.role == "AXButton" {
+                guard inWeb, Claude.isStopButton(element.value("AXDescription") as? String ?? "") else { return nil }
+                node.text = "Stop"
+                return node
+            } else if Claude.excluded(node) || node.isLink || node.role == "AXStaticText" {
+                return nil
+            }
+            elements[node.id] = element
+            if Claude.isSpeaker(node) {
+                let title = element.value("AXTitle") as? String ?? ""
+                node.text = String(title.prefix { $0 != ":" })
+            } else if Claude.body(node) == nil {
+                for child in children {
+                    if let item = try outline(child, depth: depth + 1, inWeb: web || inWeb) {
+                        node.children.append(item)
+                    }
+                }
+            }
+            return node
+        }
+        guard let root = try outline(window, depth: 0, inWeb: false), let frame = window.frame else {
+            throw ChatAccessError.noWindow
+        }
+        var panes = [ChatPane: Scan]()
+        for candidate in Claude.panes(in: root) {
+            guard let region = elements[candidate.viewport], let area = region.frame,
+                  area.width > 1, area.height > 1, frame.intersects(area) else { continue }
+            let id: ChatPane = candidate.primary ? .main : .side(candidate.viewport)
+            let pane = Capture(windowOf: self, region: region, pane: id)
+            pane.container = elements[candidate.container]
+            pane.header = candidate.header.flatMap { elements[$0] }
+            pane.footer = candidate.footer.flatMap { elements[$0] }
+            pane.column = candidate.turns.first.flatMap { elements[$0.id] }
+            pane.editors = candidate.editors.compactMap { elements[$0] }
+            var turns = candidate.turns
+            for index in turns.indices {
+                turns[index].content = try turns[index].content.compactMap { body in
+                    guard let element = elements[body.id] else { return nil }
+                    return try pane.read(element, depth: 0, inThread: true, inFooter: false)
+                }
+            }
+            let transcript = Claude.transcript(turns, streaming: candidate.streaming, pane: id)
+            pane.orderedPassages = transcript.passages
+            panes[id] = Scan(capture: pane, transcript: transcript)
+        }
+        return panes
+    }
+
     /// Discover each panel using metadata only. The scroll view, composer
     /// and focus ancestor must all belong to the same container.
     func antigravityPanes() throws -> [ChatPane: Scan] {

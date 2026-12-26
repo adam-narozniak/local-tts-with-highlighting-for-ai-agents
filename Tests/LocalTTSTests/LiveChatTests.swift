@@ -78,8 +78,14 @@ private func checkPositions(_ chat: ChatReader, snapshot: ChatSnapshot, pane: Ch
 // host app. Start from the spoken text, so a failed hit test
 // on a wrapped or styled word cannot silently remove it from the sample.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["LOCAL_TTS_LIVE_WORDS"] == "1"))
-func livePlainTextWordTargets() async throws {
+@MainActor func livePlainTextWordTargets() async throws {
     let chat = try await liveReader()
+    // Like production, request inline text boxes. Without them the test
+    // measures fallback projections even on hosts that support exact bounds.
+    let layout = TextLayoutAccess()
+    layout.prepare(for: chat.target)
+    defer { layout.stop() }
+    try await Task.sleep(for: .seconds(2))
     let window = try await chat.snapshot(includeSelection: false)
     let readable = window.panes.filter { !$0.value.messages.isEmpty }
     let count = readable.count

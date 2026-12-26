@@ -6,13 +6,25 @@ import Testing
 @testable import ChatGPTAccess
 @testable import LocalTTS
 
-/// Render the production overlays on a synthetic Antigravity exchange. The
-/// transcript is a centered 768-point column inside the scrollable pane.
 @Test(.enabled(if: ProcessInfo.processInfo.environment["LOCAL_TTS_PREVIEW_DIR"] != nil))
 @MainActor func previewAntigravity() async throws {
+    try await renderAgentChat(.antigravity, filename: "Antigravity.png")
+}
+
+@Test(.enabled(if: ProcessInfo.processInfo.environment["LOCAL_TTS_PREVIEW_DIR"] != nil))
+@MainActor func previewClaude() async throws {
+    try await renderAgentChat(.claude, filename: "Claude.png", title: "Claude  /  Code",
+                              background: NSColor(rgb: 0xfaf9f5), bubbleColor: NSColor(rgb: 0xf0eee6))
+}
+
+/// Render production overlays on the same synthetic exchange for each app.
+/// No host windows, selections or real conversations are captured.
+@MainActor private func renderAgentChat(_ app: ChatApp, filename: String, title: String = "",
+                                       background: NSColor = .white,
+                                       bubbleColor: NSColor = NSColor(white: 0.97, alpha: 1)) async throws {
     _ = NSApplication.shared
     let path = try #require(ProcessInfo.processInfo.environment["LOCAL_TTS_PREVIEW_DIR"])
-    let output = URL(fileURLWithPath: path, isDirectory: true).appending(path: "Antigravity.png")
+    let output = URL(fileURLWithPath: path, isDirectory: true).appending(path: filename)
     let size = CGSize(width: 930, height: 310)
     let canvas = CGRect(origin: .zero, size: size)
     let viewport = canvas.divided(atDistance: 56, from: .minYEdge).remainder
@@ -44,8 +56,11 @@ import Testing
     let anchors = MessageAnchors(viewport: viewport, column: column).visible(in: messages) {
         $0.role == .user ? userBox : leadBox
     }
-    let play = try #require(anchors["prompt"].flatMap { MessageButton.frame(for: $0, in: viewport) })
-    let pause = try #require(anchors["reply"].flatMap { MessageButton.frame(for: $0, in: viewport) })
+    func buttonFrame(_ id: String) throws -> CGRect {
+        let anchor = try #require(anchors[id])
+        return try #require(MessageButton.frame(for: anchor, in: viewport, allowNarrow: app.allowsNarrowButtons))
+    }
+    let play = try buttonFrame("prompt"), pause = try buttonFrame("reply")
     #expect(play.midX == pause.midX && pause.maxX <= column.minX)
     let strip = try #require(TransportLayout.frame(in: viewport))
     #expect(strip.midX == column.midX)
@@ -103,15 +118,18 @@ import Testing
 
     let image = NSImage(size: size)
     image.lockFocus()
-    NSColor.white.setFill()
+    background.setFill()
     canvas.fill()
+    (title as NSString).draw(at: CGPoint(x: 24, y: size.height - 37), withAttributes: [
+        .font: NSFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: NSColor(rgb: 0x393834)
+    ])
     NSColor(white: 0.91, alpha: 1).setFill()
     CGRect(x: 0, y: size.height - viewport.minY, width: size.width, height: 0.5).fill()
     let player = NSImage(size: strip.size)
     player.addRepresentation(controls)
     player.draw(in: appKit(strip))
     let bubble = NSBezierPath(roundedRect: appKit(userBox).insetBy(dx: -15, dy: -12), xRadius: 12, yRadius: 12)
-    NSColor(white: 0.97, alpha: 1).setFill()
+    bubbleColor.setFill()
     bubble.fill()
     NSColor(white: 0.9, alpha: 1).setStroke()
     bubble.stroke()

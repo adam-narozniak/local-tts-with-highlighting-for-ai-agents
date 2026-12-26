@@ -291,7 +291,7 @@ public struct ChatSnapshot: Sendable {
 }
 
 /// A projection of the accessibility tree. No AppKit objects cross the reader actor boundary.
-struct Node {
+struct Node: Sendable {
     let id: String
     let role: String
     var subrole = ""
@@ -385,7 +385,7 @@ struct Node {
         classes.contains { name in
             let lower = name.lowercased()
             return lower.hasPrefix("codeblock") || lower.hasPrefix("code-block") || lower.hasPrefix("codecontent-")
-                || lower == "hljs" || lower == "md-code-block" || lower == "md-pre"
+                || lower == "epitaxy-codeblock" || lower == "hljs" || lower == "md-code-block" || lower == "md-pre"
                 || lower == "cm-content" || lower.hasPrefix("pre-")
                 || lower == "group/code" || lower == "aui-shiki" || lower == "shiki"
         } || classes.isSuperset(of: ["font-mono", "whitespace-pre-wrap", "leading-snug"])

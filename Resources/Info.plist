@@ -23,7 +23,7 @@
 	<key>LSUIElement</key>
 	<true/>
 	<key>NSAccessibilityUsageDescription</key>
-	<string>Read messages and highlight spoken words in ChatGPT, Antigravity and Hermes Agent. Your chats stay on this Mac.</string>
+	<string>Read messages and highlight spoken words in supported AI chat apps. Your chats stay on this Mac.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>

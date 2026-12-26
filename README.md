@@ -3,11 +3,19 @@
 [![License: GPL-3.0-or-later](https://img.shields.io/badge/License-GPL--3.0--or--later-blue.svg)](LICENSE)
 
 Listen to offline local speech with synchronized sentence and word
-highlighting directly inside supported AI agent desktop apps—currently
-ChatGPT (Codex), Antigravity and Hermes Agent on macOS. Local TTS adds Play beside
+highlighting inside AI agent desktop apps on macOS. Local TTS adds Play beside
 messages, highlights each sentence and word, and shows controls over the
 chat header. Click the waveform in the menu bar for reading commands,
 Settings and Quit. There is no separate reader window.
+
+## Supported apps
+
+| macOS app | Conversations | Verification |
+| --- | --- | --- |
+| ChatGPT (Codex) | Main chat and side tab | 26.1215.40051 |
+| Antigravity | Main and side chat | 2.42.0 |
+| Hermes Agent | Direct messages, split chats and group rooms | 1.1.0 |
+| Claude Desktop | Chat and Code | Chat tested on 20.3155.1. Code has fixture coverage only. |
 
 Looking for the browser extension? See
 [Local TTS with Highlighting for Chrome](https://github.com/adam-narozniak/local-tts-with-highlighting).
@@ -28,7 +36,7 @@ Use an Apple silicon Mac with macOS 15 or later.
 - **From source**: See [Build and install](#build-and-install) below.
 
 Launch **Local TTS** from your Applications folder and open a conversation in
-ChatGPT, Antigravity or Hermes Agent.
+a [supported app](#supported-apps).
 
 1. On first launch (or from the waveform menu's **Open Accessibility Settings…**
    item), Local TTS opens **System Settings → Privacy & Security →
@@ -124,8 +132,8 @@ Open **Settings…** from the waveform menu. Changes are saved on this Mac.
   automatically** at any time, or opt in to **Download updates automatically**.
   Speech generation always runs 100% offline on this Mac.
 
-All supported apps share your settings. When you switch between ChatGPT,
-Antigravity and Hermes Agent, the previous reading stops and the controls move
+All supported apps share your settings. When you switch between them,
+the previous reading stops and the controls move
 to the new chat. Switching to another kind of app hides the overlays while
 audio continues. The waveform menu remembers the last chat app.
 
@@ -141,6 +149,11 @@ Local TTS uses macOS Accessibility and nonactivating overlays. It can
 read only turns exposed by the current window. Playback can follow appended
 text within a streaming reply. Switching to a new conversation stops the
 previous reading when detected.
+
+In Claude Desktop, use the English interface. Chat uses the hidden “You said”
+and “Claude responded” headings to find the visible prompt and reply. Code
+support is experimental. Only messages loaded in the transcript are available.
+Drafts, the history sidebar, tool cards and math markup are excluded.
 
 In Antigravity, Local TTS recognizes the English speaker labels “You said”
 and “Agent said” in both conversations. It reads visible inline link
@@ -191,8 +204,8 @@ to bring the current word into view. This does not start reading the next
 message. The header strip may overlap a long title.
 Changes to any supported app’s interface or language can affect discovery.
 
-Tested with ChatGPT 26.1215.40051, Antigravity 2.42.0 and Hermes Agent 1.1.0 on
-macOS 26.6.2. Older ChatGPT versions with explicit accessible speaker labels have
+The versions above were checked on macOS 26.6.2. Older ChatGPT versions
+with explicit accessible speaker labels have
 fixture coverage only. Browser tabs and other apps are outside the scope of this
 reader.
 
@@ -278,7 +291,8 @@ and Homebrew Cask formula, see [docs/release.md](docs/release.md) and run
   offscreen panel.
 - `LOCAL_TTS_LIVE_TEST=1 scripts/test.sh` adds a read-only test with a
   visible message in the frontmost supported chat. To target a specific app
-  directly, set `LOCAL_TTS_LIVE_APP=com.google.antigravity` or
+  directly, set `LOCAL_TTS_LIVE_APP=com.anthropic.claudefordesktop`,
+  `LOCAL_TTS_LIVE_APP=com.google.antigravity` or
   `LOCAL_TTS_LIVE_APP=com.nousresearch.hermes-bundled` (or
   `com.nousresearch.hermes` for unbundled builds) as well.
   The test runner needs Accessibility. It checks
@@ -311,12 +325,14 @@ and Homebrew Cask formula, see [docs/release.md](docs/release.md) and run
   `LOCAL_TTS_LIVE_APP=com.google.antigravity LOCAL_TTS_LIVE_CLIPPED=1 swift test --filter liveAntigravityClippedReplies`
   (or set `LOCAL_TTS_LIVE_APP=com.nousresearch.hermes-bundled` for Hermes Agent).
 - For a stricter check, show a stationary prompt and reply with wrapped
-  lines, bold text and links. Run
+  lines, bold text and links. Keep the chat frontmost with the start of
+  a message visible so the renderer can report its Play anchor. Run
   `LOCAL_TTS_LIVE_WORDS=1 swift test --filter livePlainTextWordTargets`.
   The test checks up to 90 visible words per message with a Play anchor.
   Each word must overlap its sentence. Ordinary word centers must seek to
   the correct word. Link words must leave the click to the host app.
-  The same `LOCAL_TTS_LIVE_APP` option applies.
+  The same `LOCAL_TTS_LIVE_APP` option applies. The test briefly requests
+  detailed text layout for that process and restores its previous setting.
 - `scripts/preview.sh` renders the controls, settings, synthetic exchanges
   and side chats across supported apps, the pointing hand, a wrapped
   bullet, a numbered list and inline formatting under `output/` without capturing the screen.
