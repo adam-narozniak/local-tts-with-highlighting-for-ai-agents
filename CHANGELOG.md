@@ -6,6 +6,21 @@ documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.1] - 2026-12-26
+
+### Added
+
+- **Floating Drag-to-Accessibility setup window**: When Accessibility permission
+  is not yet granted, Local TTS opens **System Settings → Privacy & Security →
+  Accessibility** and docks a compact native translucent companion card flush
+  beside System Settings (automatically matching the active monitor and choosing
+  the right or left edge).
+- **Direct icon dragging (no Finder needed)**: Drag the **Local TTS** icon
+  straight out of the floating card into the Accessibility list with an animated
+  directional glide cue pointing toward System Settings; includes a one-click
+  **Already enabled? Reset old entry** helper for stale signing certificates and
+  closes automatically once permission is granted.
+
 ## [0.2.0] - 2026-12-26
 
 ### Added
@@ -55,5 +70,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Ed25519-signed automatic updates (opt-out in **Settings → About**), DMG
   installer, and Homebrew Cask distribution.
 
+[0.2.1]: https://github.com/adam-narozniak/local-tts-with-highlighting-for-ai-agents/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/adam-narozniak/local-tts-with-highlighting-for-ai-agents/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/adam-narozniak/local-tts-with-highlighting-for-ai-agents/releases/tag/v0.1.0
