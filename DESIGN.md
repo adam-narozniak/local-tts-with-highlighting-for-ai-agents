@@ -93,8 +93,10 @@
    outside the transcript. The reader queries `AXBoundsForRange` on the
    text leaves that expose word positions. The session key is scoped to
    the process, so unloading every original row during a scroll keeps
-   speech running. A different session ends playback. Hosts without a
-   stable session key still require overlapping message IDs.
+   speech running. A different session ends playback. While the composer
+   shows Stop, the reader waits for a missing streaming reply to return.
+   The native paragraph retains its UTF-16 link ranges across refreshes.
+   Hosts without a stable session key still require overlapping message IDs.
 
    In Hermes Agent, discovery walks metadata inside the root web area to
    locate each visible chat surface (`bg-(--ui-chat-surface-background)` with

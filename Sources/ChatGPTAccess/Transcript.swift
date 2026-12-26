@@ -24,7 +24,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         init(pane: ChatPane, runs: [Passage.Run], links: IndexSet? = nil) {
             self.pane = pane
             self.runs = runs
-            self.links = links ?? runs.coverage(of: \.isLink)
+            self.links = links ?? runs.linkCoverage
         }
     }
 
@@ -141,7 +141,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         }
         // Only the chosen anchors can add link roles. A displaced link
         // must not reserve the identical plain label it briefly occupied.
-        links.formUnion(anchors.coverage(of: \.isLink))
+        links.formUnion(anchors.linkCoverage)
         var accepted = self
         accepted.origin = Origin(pane: origin.pane, runs: anchors, links: links)
         return accepted
@@ -286,9 +286,13 @@ public struct ChatSnapshot: Sendable {
     /// Only hosts with a stable, process-scoped conversation key supply this.
     /// Other snapshots establish continuity through their shared message IDs.
     package let sessionID: String?
+    /// The composer can still show Stop when the generating reply is unmounted.
+    package let sessionIsGenerating: Bool
 
-    public init(messages: [ChatMessage], selection: ChatMessage?, isStreaming: Bool, sessionID: String? = nil) {
+    public init(messages: [ChatMessage], selection: ChatMessage?, isStreaming: Bool,
+                sessionID: String? = nil, sessionIsGenerating: Bool? = nil) {
         self.sessionID = sessionID
+        self.sessionIsGenerating = sessionIsGenerating ?? isStreaming
         self.messages = messages
         self.selection = selection
         self.isStreaming = isStreaming
@@ -306,6 +310,7 @@ struct Node: Sendable {
     var columnHeaders: Set<String> = []
     var identifier = ""
     var startsParagraph = false
+    var inlineLinks: [NSRange] = []
 
     var isEditor: Bool {
         ["AXTextArea", "AXTextField", "AXComboBox"].contains(role) || subrole == "AXSecureTextField"
@@ -433,6 +438,8 @@ struct Passage {
         // A list item can start with another list. Both markers precede
         // the first spoken leaf, in outer-to-inner order.
         var listMarkers: [String] = []
+        // Native links within a single leaf, always in source coordinates.
+        var inlineLinks: [NSRange] = []
 
         func messageOffset(for local: Int) -> Int {
             local - sourceStart + range.location
@@ -499,7 +506,7 @@ struct Passage {
             return Run(sourceID: run.sourceID, range: selected,
                        sourceStart: run.sourceStart + match.location + selected.location - run.range.location,
                        previousID: run.previousID, isCode: run.isCode, isLink: run.isLink,
-                       isTableCell: run.isTableCell)
+                       isTableCell: run.isTableCell, inlineLinks: run.inlineLinks)
         }
         // A numbered marker can disambiguate otherwise identical items.
         // Check for duplicates in the representation Chromium matched.
@@ -575,7 +582,8 @@ struct Transcript {
             if !sameLine && !text.isEmpty { text += "\n" }
             let range = NSRange(location: text.utf16.count, length: node.text.utf16.count)
             runs.append(.init(sourceID: node.id, range: range, sourceStart: 0,
-                              previousID: sameLine ? runs.last?.sourceID : nil, isCode: codeBlock != nil, isLink: link))
+                              previousID: sameLine ? runs.last?.sourceID : nil, isCode: codeBlock != nil,
+                              isLink: link, inlineLinks: node.inlineLinks))
             if let codeBlock {
                 // Group the lines of one block, never two adjacent blocks.
                 if lastCodeBlock == codeBlock, let previous = blocks.last {

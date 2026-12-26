@@ -34,6 +34,10 @@ import ReaderCore
 
     private func advance(_ last: ChatMessage, in snapshot: ChatSnapshot, player: Player) {
         guard let next = snapshot.messages.last, last.id == next.id, last.role == next.role else {
+            // AppModel already verified this session. Its composer outlives
+            // virtual rows, so wait for the same reply to remount or finish.
+            if snapshot.sessionID != nil, snapshot.sessionIsGenerating,
+               !snapshot.messages.contains(where: { $0.id == last.id }) { return }
             player.endStream()
             return
         }

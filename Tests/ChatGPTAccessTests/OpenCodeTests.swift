@@ -51,22 +51,22 @@ private func timeline(_ rows: [Node], busy: Bool = false) -> Transcript {
 }
 
 @Test func openCodeMapsNativeLinksWithoutDuplicatingOrStealingPlainCaptions() throws {
-    let body = paragraph("p", "🧪 Try read then read now")
+    var body = paragraph("p", "🧪 Try read then read now")
     let label = (body.text as NSString).range(of: "read", options: .backwards)
     let box = CGRect(x: 120, y: 30, width: 28, height: 18)
-    let links = OpenCode.links(in: body.text, labels: [("read", box), ("absent", nil)]) {
+    body.inlineLinks = OpenCode.links(in: body.text, labels: [("read", box), ("absent", nil)]) {
         $0 == label ? box : box.offsetBy(dx: -72, dy: 0)
     }
     let reply = view("t-msg_1-0", [view("t-msg_1-0-markdown", [body])])
     let original = try #require(timeline([reply]).passages.first)
     let fresh = try #require(timeline([reply]).passages.first)
     let geometry = try #require(fresh.geometry(for: original.message))
-    let passage = OpenCode.markingLinks(in: geometry, labels: [body.id: links])
+    let passage = OpenCode.markingLinks(in: geometry)
     #expect(passage.message.text == body.text)
     #expect(passage.runs.filter(\.isLink).map(\.range) == [label])
     #expect(passage.runs.last?.sourceStart == NSMaxRange(label))
     let selection = try #require(original.selected("then read now"))
-    let selected = OpenCode.markingLinks(in: selection, labels: [body.id: links])
+    let selected = OpenCode.markingLinks(in: selection)
     #expect(selected.runs.filter(\.isLink).first?.sourceStart == label.location)
     #expect(selected.runs.last?.range == NSRange(location: 9, length: 4))
 }
@@ -109,4 +109,23 @@ private func timeline(_ rows: [Node], busy: Bool = false) -> Transcript {
     #expect(OpenCode.links(in: text, labels: labels) { _ in nil } == [plain, link])
     #expect(OpenCode.links(in: text, labels: labels) { _ in box } == [plain, link])
     #expect(OpenCode.links(in: text, labels: labels) { $0 == plain ? box.offsetBy(dx: -72, dy: 0) : nil } == [plain, link])
+}
+
+@Test func openCodeRemembersNativeLinkRolesWhileAReplyGrows() throws {
+    let label = NSRange(location: 4, length: 6)
+    func capture(_ text: String, linked: Bool) throws -> ChatGPTAccess.Passage {
+        var node = paragraph("p", text)
+        if linked { node.inlineLinks = [label] }
+        let row = view("t-msg_1-0", [view("t-msg_1-0-markdown", [node])])
+        return try #require(timeline([row]).passages.first)
+    }
+    let initial = try capture("See Guide.", linked: true)
+    let fresh = try capture("See Guide. More.", linked: false)
+    let accepted = try #require(fresh.message.retainingOrigins(from: initial.message, skippingCode: true))
+    let geometry = try #require(fresh.geometry(for: accepted))
+    #expect(geometry.runs.allSatisfy { $0.localRange(for: label) == nil })
+    #expect(geometry.runs.contains { NSLocationInRange(11, $0.range) })
+    let restored = try capture("See Guide. More.", linked: true)
+    let visible = try #require(restored.geometry(for: accepted))
+    #expect(visible.runs.contains { $0.localRange(for: label) == label })
 }

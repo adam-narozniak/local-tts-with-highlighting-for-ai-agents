@@ -133,7 +133,7 @@ private final class PaneReader {
             lastSelection = nil
         }
         return ChatSnapshot(messages: messages, selection: selection?.message, isStreaming: transcript.isStreaming,
-                            sessionID: next.sessionID)
+                            sessionID: next.sessionID, sessionIsGenerating: next.sessionIsGenerating)
     }
 
     // At most one map per message and scan. Scrolling and cursor samples
@@ -143,9 +143,7 @@ private final class PaneReader {
             return cached
         }
         guard var result = passages[message.id]?.geometry(for: message) else { return nil }
-        if let links = capture?.inlineLinks, !links.isEmpty {
-            result = OpenCode.markingLinks(in: result, labels: links)
-        }
+        if capture?.inlineLinks.isEmpty == false { result = OpenCode.markingLinks(in: result) }
         playback[message.id] = result
         return result
     }
@@ -683,6 +681,7 @@ private final class Capture {
     private(set) var stickyMessageIDs: Set<String> = []
     private var region: AXUIElement?
     private(set) var sessionID: String?
+    private(set) var sessionIsGenerating: Bool?
     private var selectionRoot: AXUIElement?
     private var container: AXUIElement?
     private var neighbors: [AXUIElement] = []
@@ -958,6 +957,7 @@ private final class Capture {
                     return (label, child.frame)
                 }
                 let links = OpenCode.links(in: node.text, labels: labels, bounds: source.bounds)
+                node.inlineLinks = links
                 if !links.isEmpty { inlineLinks[node.id] = links }
             }
         } else if node.isControl && !node.isLink && !node.isUserBubbleControl {
@@ -1066,6 +1066,7 @@ private extension Capture {
             pane.selectionRoot = document
             pane.jumpControl = session.jumpControl
             let streaming = try session.composer.map { try pane.inspectComposer($0, depth: 0) } ?? false
+            pane.sessionIsGenerating = streaming
             var timeline = info
             func outline(_ element: AXUIElement, depth: Int, row: OpenCode.Row?) throws -> Node? {
                 guard let (info, children) = try pane.metadata(element, depth: depth),

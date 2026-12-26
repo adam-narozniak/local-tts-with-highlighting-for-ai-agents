@@ -84,3 +84,38 @@ import Testing
     model.apply(window(nil, "last"))
     #expect(model.player.state == .idle)
 }
+
+@Test @MainActor func openCodeKeepsAnUnmountedStreamUntilCompletionOrSessionChange() throws {
+    let (model, cleanup) = try silentPlaybackModel()
+    defer { cleanup() }
+    func window(_ id: String, _ text: String, busy: Bool = true, session: String = "one") -> ChatWindowSnapshot {
+        let reply = ChatMessage(id: id, role: .assistant, text: text)
+        let snapshot = ChatSnapshot(messages: [reply], selection: nil, isStreaming: busy, sessionID: session)
+        return ChatWindowSnapshot(panes: [.main: snapshot], focused: .main)
+    }
+    let initial = window("reply", "The first line. An unfinished")
+    let older = window("old", "Earlier response.")
+    model.play(.latest, from: initial)
+    model.player.toggle()
+    model.apply(older)
+    #expect(model.player.streaming)
+    let pending = ChatSnapshot(messages: [], selection: nil, isStreaming: false,
+                               sessionID: "one", sessionIsGenerating: true)
+    model.apply(ChatWindowSnapshot(panes: [.main: pending], focused: .main))
+    #expect(model.player.streaming)
+    let final = "The first line. An unfinished sentence ends here."
+    model.apply(window("reply", final, busy: false))
+    #expect(!model.player.streaming)
+    #expect(model.player.reading.text == final)
+
+    model.play(.latest, from: initial)
+    model.player.toggle()
+    model.apply(older)
+    model.apply(window("old", "Earlier response.", busy: false))
+    #expect(!model.player.streaming)
+
+    model.play(.latest, from: initial)
+    model.player.toggle()
+    model.apply(window("old", "New session.", session: "two"))
+    #expect(model.player.state == .idle)
+}

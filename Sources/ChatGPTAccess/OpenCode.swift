@@ -83,11 +83,10 @@ enum OpenCode {
 
     /// Playback matches each original AX leaf once. Partition the resolved
     /// runs only after matching, including selections that begin mid-leaf.
-    static func markingLinks(in passage: Passage, labels: [String: [NSRange]]) -> Passage {
-        guard !labels.isEmpty else { return passage }
+    static func markingLinks(in passage: Passage) -> Passage {
         var result = [Passage.Run]()
         for run in passage.runs {
-            guard let links = labels[run.sourceID] else { result.append(run); continue }
+            guard !run.inlineLinks.isEmpty else { result.append(run); continue }
             let local = NSRange(location: run.sourceStart, length: run.range.length)
             var start = local.location
             func append(until end: Int, link: Bool) {
@@ -98,7 +97,7 @@ enum OpenCode {
                                     isTableCell: run.isTableCell, listMarkers: start == run.sourceStart ? run.listMarkers : []))
                 start = end
             }
-            for link in links {
+            for link in run.inlineLinks {
                 let overlap = NSIntersectionRange(link, local)
                 guard overlap.length > 0 else { continue }
                 append(until: overlap.location, link: false)
