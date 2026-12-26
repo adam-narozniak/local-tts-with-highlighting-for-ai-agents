@@ -332,7 +332,7 @@ screenshots before posting them publicly. For security vulnerabilities,
 report privately using the [security policy](SECURITY.md).
 
 Bug reports, agent integration improvements and pull requests are welcome;
-see [CONTRIBUTING.md](CONTRIBUTING.md) and the
+see [CONTRIBUTING.md](CONTRIBUTING.md), [CHANGELOG.md](CHANGELOG.md) and the
 [architecture and privacy notes](DESIGN.md). See [Kokoro/README.md](Kokoro/README.md)
 for speech provenance and build details.
 
