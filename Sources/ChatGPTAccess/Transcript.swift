@@ -299,6 +299,8 @@ struct Node: Sendable {
     var text = ""
     var children: [Node] = []
     var columnHeaders: Set<String> = []
+    var identifier = ""
+    var startsParagraph = false
 
     var isEditor: Bool {
         ["AXTextArea", "AXTextField", "AXComboBox"].contains(role) || subrole == "AXSecureTextField"
@@ -626,7 +628,7 @@ struct Transcript {
         guard !node.excluded, !excluding(node) else { return }
         if node.suppliesText(hasChildren: !node.children.isEmpty) {
             if !inFooter {
-                turn?.append(node, paragraph: paragraph ?? node.id, codeBlock: codeBlock,
+                turn?.append(node, paragraph: node.startsParagraph ? node.id : paragraph ?? node.id, codeBlock: codeBlock,
                              link: inLink || node.isLink || node.isUserBubbleControl)
             }
             return

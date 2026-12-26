@@ -3,7 +3,7 @@
 ## From chat to audio
 
 1. **ChatGPTAccess** accepts exactly `com.openai.codex`, `com.openai.chat`,
-   `com.anthropic.claudefordesktop`, `com.google.antigravity`,
+   `com.anthropic.claudefordesktop`, `ai.opencode.desktop`, `com.google.antigravity`,
    `com.nousresearch.hermes-bundled` and
    `com.nousresearch.hermes`. Each `ChatTarget` combines the app identity
    with its process ID. A change of target discards old captures, pending
@@ -83,6 +83,15 @@
    composer drafts and MathML are excluded. Test the sanitized layouts
    with `swift test --filter claude`. The Code layout is based on the
    installed renderer and fixtures. Only Chat was verified in a live session.
+
+   OpenCode Desktop's native Rune interface exposes a `timeline` document
+   (`AXDocument`) inside each session's `scroll-<session>` region. The region
+   supplies the viewport. Only mounted rows in that document contribute
+   text. A `u-<id>` row supplies its `text-<id>` prompt body, skipping the
+   duplicate heading. A `t-<id>-<ordinal>` row supplies its matching
+   `-markdown` body. This keeps tools, thinking, drafts and sidebar text
+   outside the transcript. The reader queries `AXBoundsForRange` on the
+   text leaves that expose word positions.
 
    In Hermes Agent, discovery walks metadata inside the root web area to
    locate each visible chat surface (`bg-(--ui-chat-surface-background)` with
@@ -211,7 +220,7 @@
    and estimates unsynthesized text at 175 words per minute. Elapsed and
    total seconds both use the current rate. Pauses and generation delays
    do not advance the playback clock.
-5. The reader requests Chromium’s detailed text layout once per supported Electron
+5. The reader requests detailed text layout once per supported app
    process. It reads back `AXEnhancedUserInterface` because the renderer
    can accept the request even when the setter reports an error. On quit,
    Local TTS turns it off only if it was previously off and Local TTS

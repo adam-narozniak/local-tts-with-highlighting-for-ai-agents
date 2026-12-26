@@ -141,7 +141,10 @@ private final class PaneReader {
         if let origin = message.origin, let cached = playback[message.id], cached.message.origin === origin {
             return cached
         }
-        guard let result = passages[message.id]?.geometry(for: message) else { return nil }
+        guard var result = passages[message.id]?.geometry(for: message) else { return nil }
+        if let links = capture?.inlineLinks, !links.isEmpty {
+            result = OpenCode.markingLinks(in: result, labels: links)
+        }
         playback[message.id] = result
         return result
     }
@@ -196,7 +199,7 @@ private final class PaneReader {
                   let source = sample.capture.sources[run.sourceID] else { return nil }
             let end = run.sourceStart + run.range.length
             let range = (source.text as NSString).rangeOfComposedCharacterSequence(at: end - 1)
-            return source.element.bounds(range)
+            return source.bounds(range)
         })
     }
 
@@ -211,9 +214,9 @@ private final class PaneReader {
                   let first = source.text.utf16.dropFirst(run.sourceStart).first else { return nil }
             let length = UTF16.isLeadSurrogate(first) ? 2 : 1
             let range = NSRange(location: run.sourceStart, length: length)
-            guard let box = source.element.bounds(range) else { return nil }
+            guard let box = source.bounds(range) else { return nil }
             if checkMovement && sample.glyphReference == nil && !stickyIDs.contains(message.id) {
-                sample.glyphReference = (source.element, range, box)
+                sample.glyphReference = (source, range, box)
             }
             return box
         }
@@ -284,8 +287,9 @@ private final class PaneReader {
         let result = scrollingHighlight.resolve(spoken, in: passage, viewport: viewport) { id, range in
             // Collapsed quotes need their live clipping frame. They cannot
             // use the unrestricted, translated sentence cache.
-            guard let source = sample.capture.sources[id], !source.clamped, sample.text(id) != nil else { return nil }
-            return source.element.bounds(range)
+            guard let source = sample.capture.sources[id], !source.clamped, source.horizontalScroll == nil,
+                  sample.text(id) != nil else { return nil }
+            return source.bounds(range)
         }
         if case .positioned(let word, let sentence) = result, !word.isEmpty,
            !spoken.follow || word.contains(where: { WordGeometry.visiblePart(of: $0, in: viewport) != nil }) {
@@ -479,25 +483,25 @@ private final class Sample {
     // to reveal that word is a no-op. Reveal a nearby line beyond the actual
     // scroll area instead, without changing the spoken or highlighted range.
     func followTarget(in passage: Passage, at index: Int, source: Capture.Source, range: NSRange) -> AXUIElement {
-        let target = passage.followTarget(at: index, word: source.element.bounds(range),
+        let target = passage.followTarget(at: index, word: source.bounds(range),
                                           viewport: viewport, scrollArea: scrollArea,
                                           transcript: capture.orderedPassages) { run in
             guard let candidate = self.capture.sources[run.sourceID], !candidate.clamped else { return nil }
             // AXScrollToVisible targets this whole element. Its first
             // character may be close while its center is many lines away.
-            return candidate.element.bounds(NSRange(location: 0, length: candidate.text.utf16.count))
+            return candidate.bounds(NSRange(location: 0, length: candidate.text.utf16.count))
         }
         return capture.sources[target.sourceID]?.element ?? source.element
     }
 
     private var reference: (id: String, frame: CGRect)?
-    var glyphReference: (element: AXUIElement, range: NSRange, box: CGRect)?
+    var glyphReference: (source: Capture.Source, range: NSRange, box: CGRect)?
     var inconsistent = false
 
     var movedDuringRead: Bool {
         if inconsistent { return true }
         if let glyphReference {
-            return glyphReference.element.bounds(glyphReference.range) != glyphReference.box
+            return glyphReference.source.bounds(glyphReference.range) != glyphReference.box
         }
         guard let reference else { return false }
         return capture.sources[reference.id]?.element.frame != reference.frame
@@ -536,6 +540,9 @@ private final class Sample {
     /// assistant lines scrolling underneath. Only the immediately preceding
     /// sticky prompt in transcript order can cover a given assistant message.
     func clipOutsideSticky(_ rects: [CGRect], for messageID: String) -> [CGRect] {
+        if !rects.isEmpty, let jump = capture.jumpControl?.frame {
+            return rects.flatMap { OpenCode.visibleParts(of: $0, beside: jump) }
+        }
         let baseID = messageID.components(separatedBy: ":selection:").first ?? messageID
         guard !rects.isEmpty, !capture.stickyMessageIDs.isEmpty,
               !capture.stickyMessageIDs.contains(baseID),
@@ -609,31 +616,50 @@ private final class Capture {
         let element: AXUIElement
         let text: String
         let useMarker: Bool
+        let headingDocument: AXUIElement?
+        let horizontalScroll: AXUIElement?
         let leadingIcon: Bool
         let clamped: Bool
         let insets: NSEdgeInsets
 
-        init?(_ element: AXUIElement, useMarker: Bool, clamped: Bool, insets: NSEdgeInsets = NSEdgeInsets()) {
+        init?(_ element: AXUIElement, useMarker: Bool, clamped: Bool, headingDocument: AXUIElement? = nil,
+              horizontalScroll: AXUIElement? = nil, insets: NSEdgeInsets = NSEdgeInsets()) {
+            self.horizontalScroll = horizontalScroll
+            self.headingDocument = headingDocument
             self.clamped = clamped
             self.insets = insets
-            guard let value = Self.read(element, useMarker: useMarker) else { return nil }
+            guard let value = Self.read(element, useMarker: useMarker, useTitle: headingDocument != nil) else { return nil }
             self.element = element
             text = value.text
             leadingIcon = value.leadingIcon
             self.useMarker = useMarker
         }
 
+        // Rune headings expose only AXTitle locally. Resolve their first
+        // character in the timeline on each sample, since earlier rows can
+        // unmount and change document offsets during playback.
+        func bounds(_ range: NSRange) -> CGRect? {
+            guard let document = headingDocument else { return element.bounds(range) }
+            guard let frame = element.frame, frame.width > 1, frame.height > 4,
+                  let start = document.range(at: CGPoint(x: frame.minX + 0.25, y: frame.minY + 1)),
+                  start.location <= Int.max - NSMaxRange(range),
+                  let box = document.bounds(NSRange(location: start.location + range.location, length: range.length)),
+                  frame.intersects(box) else { return nil }
+            return box
+        }
+
         // Narrow panes can collapse a quoted passage. Chromium continues
         // returning glyphs underneath the expand button and the next paragraph.
         func render(_ text: String, range: NSRange, frame: CGRect, viewport: CGRect) -> RenderedText? {
-            RenderedText(in: text, range: range, viewport: clamped ? viewport.intersection(frame) : viewport,
-                         bounds: element.bounds)
+            var visible = clamped ? viewport.intersection(frame) : viewport
+            if let scroll = horizontalScroll?.frame { visible = visible.intersection(scroll) }
+            return RenderedText(in: text, range: range, viewport: visible, bounds: bounds)
         }
 
         // A link button's AXTitle can describe its destination. Its text
         // marker range provides the displayed label, also used for selection.
-        private static func read(_ element: AXUIElement, useMarker: Bool) -> (text: String, leadingIcon: Bool)? {
-            guard useMarker else { return (element.value("AXValue") as? String).map { ($0, false) } }
+        private static func read(_ element: AXUIElement, useMarker: Bool, useTitle: Bool) -> (text: String, leadingIcon: Bool)? {
+            guard useMarker else { return (element.value(useTitle ? "AXTitle" : "AXValue") as? String).map { ($0, false) } }
             guard let markers = element.parameter("AXTextMarkerRangeForUIElement", element),
                   let raw = element.parameter("AXStringForTextMarkerRange", markers) as? String,
                   let label = Node.visibleLinkLabel(raw) else { return nil }
@@ -641,7 +667,7 @@ private final class Capture {
         }
 
         var currentText: String? {
-            guard let current = Self.read(element, useMarker: useMarker),
+            guard let current = Self.read(element, useMarker: useMarker, useTitle: headingDocument != nil),
                   current.leadingIcon == leadingIcon, current.text.utf16.starts(with: text.utf16) else { return nil }
             return current.text
         }
@@ -655,6 +681,7 @@ private final class Capture {
     private(set) var orderedPassages: [Passage] = []
     private(set) var stickyMessageIDs: Set<String> = []
     private var region: AXUIElement?
+    private var selectionRoot: AXUIElement?
     private var container: AXUIElement?
     private var neighbors: [AXUIElement] = []
     private(set) var transcriptContent: AXUIElement?
@@ -662,12 +689,14 @@ private final class Capture {
     private var hasHermesTurnColumn = false
     private var header: AXUIElement?
     private var footer: AXUIElement?
+    private(set) var jumpControl: AXUIElement?
     private var remainingNodes = 12_000
     private let pid: pid_t
     private let host: ChatApp
     private var legacy: Bool { host == .legacyChatGPT }
     let allowsProjection: Bool
     private var editors: [AXUIElement] = []
+    private(set) var inlineLinks = [String: [NSRange]]()
     private(set) var sources: [String: Source] = [:]
     var canFollow: Bool { NSRunningApplication.current.isActive || app.value("AXFrontmost") as? Bool == true }
 
@@ -676,7 +705,7 @@ private final class Capture {
         host = target.app
         app = AXUIElementCreateApplication(pid)
         AXUIElementSetMessagingTimeout(app, 0.3)
-        allowsProjection = target.app == .legacyChatGPT || TextLayoutAccess.enabled(on: app) != true
+        allowsProjection = target.app == .legacyChatGPT || (target.app != .openCode && TextLayoutAccess.enabled(on: app) != true)
         guard let window = app.element("AXFocusedWindow") ?? app.element("AXMainWindow") else {
             throw ChatAccessError.noWindow
         }
@@ -691,6 +720,20 @@ private final class Capture {
 
     func hit(at point: CGPoint) -> Node? {
         guard let hit = element(at: point), let role = hit.value("AXRole") as? String else { return nil }
+        if let jumpControl, jumpControl.frame?.contains(point) == true {
+            return Node(id: "", role: "AXButton")
+        }
+        // Rune returns AXLink even for plain words beside a wrapped
+        // caption. Resolve hits against the parent's measured runs only
+        // when that specific caption is accounted for in the source.
+        if host == .openCode, role == "AXLink", let parent = hit.element("AXParent"),
+           let label = hit.value("AXTitle") as? String {
+            let id = nodeID(parent, chromeID: nil)
+            if let source = sources[id], let ranges = inlineLinks[id],
+               ranges.contains(where: { (source.text as NSString).substring(with: $0) == label }) {
+                return Node(id: id, role: "AXStaticText")
+            }
+        }
         return Node(id: nodeID(hit, chromeID: hit.value("ChromeAXNodeId")), role: role)
     }
 
@@ -731,7 +774,7 @@ private final class Capture {
     /// The Chromium marker can span the whole web view, even when requested
     /// on a region. Reject editor selections and match only known turn text.
     func selection(in transcript: Transcript, checkBounds: Bool) -> Passage? {
-        guard let region else { return nil }
+        guard let region = selectionRoot ?? region else { return nil }
         for editor in editors {
             guard let value = editor.value("AXSelectedTextRange"), CFGetTypeID(value) == AXValueGetTypeID() else { continue }
             var range = CFRange()
@@ -765,6 +808,7 @@ private final class Capture {
         if host == .antigravity { return try antigravityPanes() }
         if host.isHermes { return try hermesPanes() }
         if host == .claude { return try claudePanes() }
+        if host == .openCode { return try openCodePanes() }
         guard let node = try read(window, depth: 0, inThread: false, inFooter: false) else {
             throw ChatAccessError.busy
         }
@@ -837,7 +881,7 @@ private final class Capture {
         guard depth < 96 else { return nil }
         guard remainingNodes > 0, !Task.isCancelled else { throw ChatAccessError.busy }
         remainingNodes -= 1
-        let names = ["AXRole", "AXSubrole", "AXDOMClassList", "ChromeAXNodeId", "AXChildren"]
+        let names = ["AXRole", "AXSubrole", host == .openCode ? "AXIdentifier" : "AXDOMClassList", "ChromeAXNodeId", "AXChildren"]
         var result: CFArray?
         let status = AXUIElementCopyMultipleAttributeValues(element, names as CFArray, [], &result)
         if status == .cannotComplete { throw ChatAccessError.busy }
@@ -845,16 +889,22 @@ private final class Capture {
             return nil
         }
         let node = Node(id: nodeID(element, chromeID: attrs[3]), role: role, subrole: attrs[1] as? String ?? "",
-                        classes: Set(attrs[2] as? [String] ?? []))
+                        classes: Set(attrs[2] as? [String] ?? []),
+                        identifier: host == .openCode && role != "AXLink" ? attrs[2] as? String ?? "" : "")
         return (node, attrs[4] as? [AXUIElement] ?? [])
     }
 
     private func read(_ element: AXUIElement, depth: Int, inThread: Bool, inFooter: Bool,
-                      clamped: Bool = false) throws -> Node? {
+                      clamped: Bool = false, horizontalScroll: AXUIElement? = nil) throws -> Node? {
         guard let (info, descendants) = try metadata(element, depth: depth) else { return nil }
         var node = info
         var children = descendants
         let role = node.role
+        let heading = host == .openCode && role == "AXHeading"
+        if host == .openCode {
+            if node.isLink || node.identifier == "code-actions" || node.identifier == "turn-heading" { return nil }
+            if heading { node = Node(id: node.id, role: "AXStaticText", identifier: node.identifier) }
+        }
         if host == .claude {
             if Claude.excluded(node) || node.classes.contains("sr-only") { return nil }
             // Executable fences keep the source and terminal in separate
@@ -895,10 +945,19 @@ private final class Capture {
         if node.suppliesText(hasChildren: !children.isEmpty) {
             guard active, !inFooter,
                   let source = Source(element, useMarker: node.isLink || node.isUserBubbleControl,
-                                      clamped: clamped,
-                                      insets: host.isHermes ? Hermes.bubbleInsets(for: node) : NSEdgeInsets()) else { return nil }
+                                      clamped: clamped, headingDocument: heading ? selectionRoot : nil,
+                                      horizontalScroll: horizontalScroll, insets: host.isHermes ? Hermes.bubbleInsets(for: node) : NSEdgeInsets()) else { return nil }
             node.text = source.text
             sources[node.id] = source
+            if host == .openCode && !children.isEmpty {
+                let labels = children.compactMap { child -> (String, CGRect?)? in
+                    guard child.value("AXRole") as? String == "AXLink",
+                          let label = child.value("AXTitle") as? String else { return nil }
+                    return (label, child.frame)
+                }
+                let links = OpenCode.links(in: node.text, labels: labels, bounds: source.bounds)
+                if !links.isEmpty { inlineLinks[node.id] = links }
+            }
         } else if node.isControl && !node.isLink && !node.isUserBubbleControl {
             guard host == .chatGPT || host == .legacyChatGPT, active, role == "AXButton" else { return nil }
             node.text = element.value("AXTitle") as? String ?? ""
@@ -917,13 +976,15 @@ private final class Capture {
                 || host == .chatGPT && node.classes.contains { $0.hasPrefix("line-clamp-") }
                 || host.isHermes && node.classes.contains("sticky-human-clamp")
                 || host == .claude && node.classes.contains("cds-message-folded")
+            let scroll = host == .openCode && role == "AXScrollArea" ? element : horizontalScroll
             for child in children {
                 if let item = try read(child, depth: depth + 1, inThread: active,
-                                       inFooter: inFooter || node.isFooter, clamped: clamp) {
+                                       inFooter: inFooter || node.isFooter, clamped: clamp, horizontalScroll: scroll) {
                     node.children.append(item)
                 }
             }
         }
+        if host == .openCode { OpenCode.normalize(&node) }
         if nativeScroll {
             // Never infer alternating roles from arbitrary native scroll views.
             guard !Transcript(node).passages.isEmpty else { return nil }
@@ -934,6 +995,89 @@ private final class Capture {
 }
 
 private extension Capture {
+    /// Fetch only structural keys outside a timeline. Within it, descend
+    /// into the exact prompt or Markdown body for each supported row.
+    func openCodePanes() throws -> [ChatPane: Scan] {
+        struct Session {
+            let container: AXUIElement
+            var header: AXUIElement?
+            var composer: AXUIElement?
+            var jumpControl: AXUIElement?
+            var region: AXUIElement?
+            var document: AXUIElement?
+        }
+        var sessions = [Session]()
+        func locate(_ element: AXUIElement, depth: Int, session: Int?, scroll: AXUIElement?) throws {
+            guard let (node, children) = try metadata(element, depth: depth),
+                  node.role == "AXWindow" || node.role == "AXGroup" || node.role == "AXScrollArea",
+                  !node.excluded || node.subrole == "AXTabPanel" && node.identifier == "panel-body" else { return }
+            var owner = session
+            var viewport = scroll
+            if node.identifier == "session" {
+                owner = sessions.count
+                sessions.append(Session(container: element))
+                viewport = nil
+            } else if let owner {
+                if node.identifier == "jump-rise" {
+                    sessions[owner].jumpControl = element
+                    return
+                }
+                if node.identifier == "session-header-overlay" {
+                    sessions[owner].header = element
+                    return
+                }
+                if node.subrole == "AXLandmarkForm", node.identifier == "composer" || node.identifier.hasSuffix("-composer") {
+                    sessions[owner].composer = element
+                    return
+                }
+                if node.subrole == "AXLandmarkRegion", node.identifier.hasPrefix("scroll-") { viewport = element }
+                if node.subrole == "AXDocument" {
+                    if node.identifier == "timeline", let viewport {
+                        sessions[owner].region = viewport
+                        sessions[owner].document = element
+                    }
+                    return
+                }
+            }
+            for child in children { try locate(child, depth: depth + 1, session: owner, scroll: viewport) }
+        }
+        try locate(window, depth: 0, session: nil, scroll: nil)
+        guard let frame = window.frame else { throw ChatAccessError.noWindow }
+        var panes = [ChatPane: Scan]()
+        for session in sessions {
+            guard let region = session.region, let document = session.document,
+                  let area = region.frame, area.width > 1, area.height > 1, frame.intersects(area),
+                  let (info, rows) = try metadata(document, depth: 0) else { continue }
+            let id: ChatPane = panes.isEmpty ? .main : .side(info.id)
+            let pane = Capture(windowOf: self, region: region, pane: id)
+            pane.container = session.container
+            pane.header = session.header
+            pane.footer = session.composer
+            pane.selectionRoot = document
+            pane.jumpControl = session.jumpControl
+            let streaming = try session.composer.map { try pane.inspectComposer($0, depth: 0) } ?? false
+            var timeline = info
+            func outline(_ element: AXUIElement, depth: Int, row: OpenCode.Row?) throws -> Node? {
+                guard let (info, children) = try pane.metadata(element, depth: depth),
+                      !info.excluded, !info.isControl, !info.isLink,
+                      let row = row ?? OpenCode.Row(info) else { return nil }
+                if pane.column == nil { pane.column = element }
+                if info.identifier == row.body {
+                    return try pane.read(element, depth: depth, inThread: true, inFooter: false)
+                }
+                guard info.role == "AXGroup", info.identifier != "prompt-footer" else { return nil }
+                var node = info
+                node.children = try children.compactMap { try outline($0, depth: depth + 1, row: row) }
+                return node
+            }
+            timeline.children = try rows.compactMap { try outline($0, depth: 1, row: nil) }
+            let transcript = Transcript(turns: OpenCode.turns(in: timeline), streaming: streaming, pane: id)
+            pane.orderedPassages = transcript.passages
+            panes[id] = Scan(capture: pane, transcript: transcript)
+        }
+        return panes
+    }
+
     /// Two phases keep AXValue queries confined to approved message bodies.
     /// The outline contains roles, classes and speaker/stop metadata only.
     func claudePanes() throws -> [ChatPane: Scan] {
@@ -1207,6 +1351,7 @@ private extension Capture {
         guard let (node, children) = try metadata(element, depth: depth) else { return false }
         if node.isEditor { editors.append(element); return false }
         if node.role == "AXButton" {
+            if host == .openCode { return node.identifier == "submit" && element.value("AXTitle") as? String == "Stop" }
             return ["AXDescription", "AXTitle"].contains {
                 Antigravity.isStopButton(element.value($0) as? String ?? "")
             }

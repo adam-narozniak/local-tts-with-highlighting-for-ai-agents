@@ -16,6 +16,7 @@ Settings and Quit. There is no separate reader window.
 | Antigravity | Main and side chat | 2.42.0 |
 | Hermes Agent | Direct messages, split chats and group rooms | 1.1.0 |
 | Claude Desktop | Chat and Code | Chat tested on 20.3155.1. Code has fixture coverage only. |
+| OpenCode Desktop | Session prompts and replies | 2.6.4 |
 
 Looking for the browser extension? See
 [Local TTS with Highlighting for Chrome](https://github.com/adam-narozniak/local-tts-with-highlighting).
@@ -155,6 +156,11 @@ and “Claude responded” headings to find the visible prompt and reply. Code
 support is experimental. Only messages loaded in the transcript are available.
 Drafts, the history sidebar, tool cards and math markup are excluded.
 
+In OpenCode Desktop, Local TTS reads prompts and replies loaded in the
+session timeline. In long sessions, scroll to an older message to load it
+before pressing Play. Tool activity, thinking, sidebar entries and drafts
+are excluded.
+
 In Antigravity, Local TTS recognizes the English speaker labels “You said”
 and “Agent said” in both conversations. It reads visible inline link
 captions and leaves their clicks to Antigravity. Sidebar entries, file
@@ -176,7 +182,7 @@ assistant button that would collide with it. Clicking an editable user prompt
 still opens Hermes's inline editor; use Play beside the prompt to read it
 without entering edit mode.
 
-Local TTS requests detailed text layout from supported Electron apps using your
+Local TTS requests detailed text layout from supported apps using your
 existing Accessibility permission. The first highlights can take a couple of
 seconds to appear while the chat prepares the word positions. Local TTS keeps
 the request active across app switches. Quitting Local TTS restores the
@@ -292,6 +298,7 @@ and Homebrew Cask formula, see [docs/release.md](docs/release.md) and run
 - `LOCAL_TTS_LIVE_TEST=1 scripts/test.sh` adds a read-only test with a
   visible message in the frontmost supported chat. To target a specific app
   directly, set `LOCAL_TTS_LIVE_APP=com.anthropic.claudefordesktop`,
+  `LOCAL_TTS_LIVE_APP=ai.opencode.desktop`,
   `LOCAL_TTS_LIVE_APP=com.google.antigravity` or
   `LOCAL_TTS_LIVE_APP=com.nousresearch.hermes-bundled` (or
   `com.nousresearch.hermes` for unbundled builds) as well.
