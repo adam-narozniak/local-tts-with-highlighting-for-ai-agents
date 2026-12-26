@@ -1,0 +1,168 @@
+import Foundation
+
+/// Cursor's editor and sidebar both contain a composer-bar. Match the
+/// rendered bubble to its Markdown section IDs before asking for any text.
+enum Cursor: WebChatParser {
+    static let activeActions: Set<String> = []
+
+    static func isRow(_ node: Node) -> Bool { node.classes.contains("composer-rendered-message") }
+    static func isStop(_ node: Node) -> Bool { node.classes.contains("stop-button") }
+    static func usesIdentifier(_ node: Node) -> Bool {
+        isRow(node) || node.classes.contains("markdown-section")
+    }
+
+    private static func isTable(_ node: Node) -> Bool {
+        node.role == "AXTable" && node.classes.contains("markdown-table")
+    }
+
+    private static func isPane(_ node: Node) -> Bool {
+        node.classes.contains("composer-bar") || node.classes.contains("quick-agent-conversation")
+    }
+
+    private static func isTimeline(_ node: Node) -> Bool {
+        node.classes.contains("composer-messages-container")
+    }
+
+    static func identify(_ node: Node, labels: () -> [String]) -> WebChatElement {
+        if node.isEditor { return .editor }
+        if isStop(node) { return .body }
+        if excluded(node) { return .ignore }
+        if isPane(node) { return .composer }
+        if node.classes.contains("markdown-section") || node.classes.contains("aislash-editor-input-readonly")
+            || isTable(node) { return .body }
+        return .container
+    }
+
+    static func excluded(_ node: Node) -> Bool {
+        if node.isEditor || node.isControl && !node.isLink
+            || node.excluded && !["AXLandmarkComplementary", "AXTabPanel"].contains(node.subrole) { return true }
+        return !node.classes.isDisjoint(with: [
+            "monaco-editor", "xterm", "agent-sidebar", "inline-agent-tabs", "agent-tab",
+            "composer-find-widget-container", "composer-tool-former-message", "composer-grouped-toolformer-message",
+            "task-tool-call-content", "task-tool-call-expanded-content", "markdown-think", "think-content",
+            "composer-create-plan-container", "composer-plan-markdown-container", "composer-summarization-message-text",
+            "composer-diff-block", "composer-code-block-header", "anysphere-icon-button", "composer-pane-controls-feedback",
+            "katex", "sr-only", "hidden", "invisible"
+        ]) || ["AXApplicationDialog", "AXAlertDialog", "AXDocumentMath"].contains(node.subrole)
+    }
+
+    static func panes(in window: Node) -> [WebChatPane] {
+        var result = [WebChatPane]()
+        var onboarding = false
+        func visit(_ node: Node, inWeb: Bool) {
+            let web = node.role == "AXWebArea"
+            guard !web || !inWeb, !excluded(node), !node.isLink else { return }
+            if inWeb, node.classes.contains("onboarding-v2-welcome-button") { onboarding = true }
+            if inWeb, isPane(node) {
+                if let pane = pane(in: node) { result.append(pane) }
+                return
+            }
+            guard !isTimeline(node), !isRow(node) else { return }
+            for child in node.children { visit(child, inWeb: inWeb || web) }
+        }
+        visit(window, inWeb: false)
+        return onboarding ? [] : result
+    }
+
+    private static func pane(in root: Node) -> WebChatPane? {
+        var timelines = [Node]()
+        var editors = [String]()
+        var active = false
+        func visit(_ node: Node, send: Bool) {
+            if node.isEditor {
+                if !node.classes.isDisjoint(with: ["aislash-editor-input", "quick-agent-popup-input-field"]) {
+                    editors.append(node.id)
+                }
+                return
+            }
+            guard !isPane(node), !isRow(node), !excluded(node), node.role != "AXWebArea" else { return }
+            if isTimeline(node) { timelines.append(node); return }
+            if send && node.classes.contains("codicon-debug-stop") { active = true }
+            for child in node.children { visit(child, send: send || node.classes.contains("send-with-mode")) }
+        }
+        for child in root.children { visit(child, send: false) }
+        guard timelines.count == 1, let timeline = timelines.first else { return nil }
+        var pane = WebChatPane(viewport: timeline.id, container: root.id, column: timeline.id,
+                               editors: editors, streaming: active)
+        func collect(_ node: Node) {
+            guard !excluded(node), !isTimeline(node), !isPane(node), node.role != "AXWebArea" else { return }
+            if isRow(node) { collectRow(node, in: &pane); return }
+            for child in node.children { collect(child) }
+        }
+        for child in timeline.children { collect(child) }
+        return pane
+    }
+
+    private static func collectRow(_ row: Node, in pane: inout WebChatPane) {
+        guard row.identifier.hasPrefix("bubble-") else { return }
+        let token = row.identifier.dropFirst("bubble-".count)
+        guard !token.isEmpty else { return }
+        var prompts = [Node](), reply = [Node]()
+        var stop = false
+        func visit(_ node: Node, prompt: String?) {
+            if isStop(node) { stop = true; return }
+            guard !excluded(node), !isRow(node), !isPane(node), !isTimeline(node), node.role != "AXWebArea" else { return }
+            if let prompt, node.classes.contains("aislash-editor-input-readonly") {
+                prompts.append(node)
+                pane.clips[node.id] = prompt
+                return
+            }
+            if node.classes.contains("markdown-section") {
+                let parts = node.identifier.split(separator: "-")
+                if node.identifier.hasPrefix("markdown-section-"), parts.count >= 4,
+                   parts[parts.count - 2] == token, let index = parts.last, Int(index) != nil {
+                    reply.append(node)
+                }
+                return
+            }
+            // Chromium can lift the table out of its section entirely.
+            if isTable(node) { reply.append(node); return }
+            let bubble = node.classes.contains("composer-human-message") ? node.id : prompt
+            for child in node.children { visit(child, prompt: bubble) }
+        }
+        for child in row.children { visit(child, prompt: nil) }
+        if !prompts.isEmpty {
+            if stop { pane.streaming = true }
+            if row.classes.contains("composer-sticky-human-message") { pane.stickyPrompts[row.id] = row.id }
+            pane.turns.append(.init(id: row.id, role: .user, content: prompts))
+        } else if !reply.isEmpty {
+            pane.turns.append(.init(id: row.id, role: .assistant, content: reply))
+        }
+    }
+
+    static func contentColumn(in viewport: CGRect) -> CGRect {
+        viewport.insetBy(dx: 18, dy: 0)
+    }
+
+    static func clips(_ node: Node) -> Bool {
+        !node.classes.isDisjoint(with: ["composer-code-block-content", "markdown-table", "aislash-editor-input-readonly"])
+    }
+
+    private static func normalize(_ node: Node) -> Node {
+        var result = node
+        if node.classes.contains("markdown-link") { result = Node(id: node.id, role: "AXLink") }
+        if !node.classes.isDisjoint(with: ["composer-message-codeblock", "composer-code-block-container", "composer-code-block-content",
+                                          "markdown-block-code", "markdown-block-code-slash-edit"]) {
+            result.classes.insert("code-block")
+        }
+        if node.classes.contains("slim-code-line-content") { result.classes.insert("cm-line") }
+        result.children = node.children.map(normalize)
+        if isTable(node) {
+            // The <thead> group contains rows, the duplicate column headers
+            // near the end contain cells only.
+            result.children = result.children.flatMap { child in
+                child.role == "AXRow" ? [child] : child.children.filter { $0.role == "AXRow" }
+            }
+        }
+        return result
+    }
+
+    static func transcript(_ turns: [Transcript.Blocks], streaming: Bool, pane: ChatPane = .main) -> Transcript {
+        let messages = turns.map { turn in
+            var result = turn
+            result.content = turn.content.map(normalize).flatMap(WebChatPane.paragraphs)
+            return result
+        }
+        return Transcript(turns: messages, streaming: streaming, pane: pane, excluding: excluded)
+    }
+}

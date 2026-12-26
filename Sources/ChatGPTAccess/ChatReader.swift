@@ -573,7 +573,7 @@ private final class Sample {
     private func stickyOccluder(for baseID: String) -> CGRect? {
         guard let index = capture.orderedPassages.firstIndex(where: { $0.message.id == baseID }),
               let sticky = capture.orderedPassages[..<index].last(where: { capture.stickyMessageIDs.contains($0.message.id) }),
-              let run = sticky.runs.first, let box = frame(run.sourceID),
+              let run = sticky.runs.first, let box = capture.stickyFrames[sticky.message.id]?.frame ?? frame(run.sourceID),
               box.height >= 10, box.intersects(viewport) else { return nil }
         return box
     }
@@ -705,6 +705,7 @@ private final class Capture {
     // are hidden. The playback map alone has no neighboring messages.
     private(set) var orderedPassages: [Passage] = []
     private(set) var stickyMessageIDs: Set<String> = []
+    private(set) var stickyFrames = [String: AXUIElement]()
     private var region: AXUIElement?
     private(set) var sessionID: String?
     private(set) var sessionIsGenerating: Bool?
@@ -716,6 +717,7 @@ private final class Capture {
     var contentColumn: CGRect? {
         guard let frame = column?.frame else { return nil }
         switch host {
+        case .cursor: return Cursor.contentColumn(in: frame)
         case .devin: return Devin.contentColumn(in: frame)
         case .t3Code: return T3Code.contentColumn(in: frame, avoiding: gutterControls.compactMap(\.frame))
         default: return frame
@@ -853,6 +855,7 @@ private final class Capture {
         if host == .openCode { return try openCodePanes() }
         if host == .devin { return try webPanes(Devin.self) }
         if host == .t3Code { return try webPanes(T3Code.self) }
+        if host == .cursor { return try webPanes(Cursor.self) }
         guard let node = try read(window, depth: 0, inThread: false, inFooter: false) else {
             throw ChatAccessError.busy
         }
@@ -944,6 +947,9 @@ private final class Capture {
         var node = info
         var children = descendants
         let role = node.role
+        if host == .cursor {
+            guard !Cursor.excluded(node), !Cursor.isRow(node), role != "AXWebArea" else { return nil }
+        }
         if host == .devin {
             guard !Devin.excluded(node), !Devin.isEditor(node), !Devin.isRow(node),
                   role != "AXWebArea" else { return nil }
@@ -1036,7 +1042,8 @@ private final class Capture {
                 || host == .claude && node.classes.contains("cds-message-folded")
             var clips = clipContainers
             if host == .openCode && role == "AXScrollArea" || host == .devin && Devin.isFence(node)
-                || host == .t3Code && T3Code.clips(node) {
+                || host == .t3Code && T3Code.clips(node)
+                || host == .cursor && Cursor.clips(node) {
                 clips.append(element)
             }
             for child in children {
@@ -1072,7 +1079,10 @@ private extension Capture {
                 ["AXDescription", "AXTitle"].compactMap { element.value($0) as? String }
             }
             var node = info
-            if node.role == "AXButton" {
+            if host == .cursor, Cursor.usesIdentifier(node) {
+                node.identifier = element.value("AXDOMIdentifier") as? String ?? ""
+            }
+            if node.role == "AXButton" && !(host == .cursor && Cursor.isStop(node)) {
                 guard composer, let label = labels().first(where: parser.activeActions.contains) else { return nil }
                 node.text = label
                 return node
@@ -1091,7 +1101,9 @@ private extension Capture {
             case .composer: input = true
             case .container: break
             }
-            elements[node.id] = element
+            // Native window chrome and the renderer can both assign the
+            // same numeric node ID. Only a web descendant can own a pane.
+            if inWeb { elements[node.id] = element }
             for child in children {
                 if let item = try outline(child, depth: depth + 1, inWeb: web || inWeb, composer: input) {
                     node.children.append(item)
@@ -1109,6 +1121,8 @@ private extension Capture {
             let pane = Capture(windowOf: self, region: region, pane: id)
             pane.container = elements[candidate.container]
             pane.gutterControls = candidate.gutterControls.compactMap { elements[$0] }
+            pane.stickyFrames = candidate.stickyPrompts.compactMapValues { elements[$0] }
+            pane.stickyMessageIDs = Set(pane.stickyFrames.keys)
             // The overlay spans the pane. Only its centered button covers text.
             if let overlay = candidate.jumpOverlay.flatMap({ elements[$0] }) {
                 pane.jumpControl = (overlay.value("AXChildren") as? [AXUIElement])?.first {

@@ -19,6 +19,7 @@ Settings and Quit. There is no separate reader window.
 | OpenCode Desktop | Session prompts and replies | 2.6.4 |
 | Devin Desktop | Chat prompts and replies | Devin Local tested on 3.18.13. Split chats have fixture coverage. |
 | T3 Code (Beta) | Thread prompts and replies | Synthetic thread in the 0.1.18 desktop app. |
+| Cursor | Agent chat prompts and replies | Synthetic messages in 2.4.21 and Electron fixtures. |
 
 Looking for the browser extension? See
 [Local TTS with Highlighting for Chrome](https://github.com/adam-narozniak/local-tts-with-highlighting).
@@ -171,6 +172,10 @@ In T3 Code, open a thread and scroll to the messages you want to hear.
 T3 can unload rows in long conversations. Local TTS uses the messages
 currently available through Accessibility. The sidebar, tool activity
 and draft are excluded.
+
+In Cursor, open a conversation in the Agent pane or editor. Local TTS
+uses the prompts and replies loaded in the chat. It skips editable inputs,
+tool panels, thinking and diffs. The sign-in screen hides the conversation.
 
 In Antigravity, Local TTS recognizes the English speaker labels “You said”
 and “Agent said” in both conversations. It reads visible inline link

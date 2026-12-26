@@ -2,11 +2,10 @@
 
 ## From chat to audio
 
-1. **ChatGPTAccess** accepts exactly `com.openai.codex`, `com.openai.chat`,
-   `com.anthropic.claudefordesktop`, `ai.opencode.desktop`,
-   `com.exafunction.windsurf`, `com.google.antigravity`,
-   `com.nousresearch.hermes-bundled` and
-   `com.nousresearch.hermes`. Each `ChatTarget` combines the app identity
+1. **ChatGPTAccess** accepts only exact bundle IDs in
+   [ChatApp](Sources/ChatGPTAccess/ChatTarget.swift). The
+   [supported apps table](README.md#supported-apps) lists the corresponding
+   desktop clients and verification coverage. Each `ChatTarget` combines the app identity
    with its process ID. A change of target discards old captures, pending
    requests, cursor tracking, overlays and playback before discovery begins.
    A separate discovery actor walks the Accessibility tree and hands each
@@ -121,6 +120,16 @@
    A synthetic thread in an isolated 0.1.18 desktop profile exercised
    both speakers, links, code, a table and scrolling without a provider
    request. Split panes and streaming have fixture coverage.
+
+   Cursor scopes each `composer-messages-container` to its enclosing
+   composer. Read-only prompt fields and Markdown sections identified
+   by the enclosing bubble's ID supply the text. Chromium can lift a
+   table out of its section, group the header row separately and expose
+   links as generic groups. The parser normalizes these before mapping
+   the source offsets. A pinned prompt clips the reply beneath it.
+   Cursor 2.4.21 rendered synthetic rows in an isolated profile under
+   the welcome screen. Discovery suppresses covered chats. Separate
+   Electron fixtures exercise the interactive geometry.
 
    In Hermes Agent, discovery walks metadata inside the root web area to
    locate each visible chat surface (`bg-(--ui-chat-surface-background)` with

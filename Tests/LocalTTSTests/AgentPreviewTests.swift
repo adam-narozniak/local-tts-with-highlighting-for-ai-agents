@@ -35,6 +35,12 @@ import Testing
                               background: NSColor(rgb: 0xfafafa), bubbleColor: NSColor(rgb: 0xeeeeef))
 }
 
+@Test(.enabled(if: ProcessInfo.processInfo.environment["LOCAL_TTS_PREVIEW_DIR"] != nil))
+@MainActor func previewCursor() async throws {
+    try await renderAgentChat(.cursor, filename: "Cursor.png", title: "Cursor  /  Agent",
+                              background: NSColor(rgb: 0xfcfcfc), bubbleColor: NSColor(rgb: 0xf0f0ef))
+}
+
 /// Render production overlays on the same synthetic exchange for each app.
 /// No host windows, selections or real conversations are captured.
 @MainActor private func renderAgentChat(_ app: ChatApp, filename: String, title: String = "",
@@ -43,10 +49,14 @@ import Testing
     _ = NSApplication.shared
     let path = try #require(ProcessInfo.processInfo.environment["LOCAL_TTS_PREVIEW_DIR"])
     let output = URL(fileURLWithPath: path, isDirectory: true).appending(path: filename)
-    let size = CGSize(width: app == .devin ? 736 : 930, height: 310)
+    let size = CGSize(width: app == .devin || app == .cursor ? 736 : 930, height: 310)
     let canvas = CGRect(origin: .zero, size: size)
     let viewport = canvas.divided(atDistance: 56, from: .minYEdge).remainder
-    let column = app == .devin ? Devin.contentColumn(in: viewport) : viewport.insetBy(dx: (viewport.width - 768) / 2, dy: 0)
+    let column = switch app {
+    case .devin: Devin.contentColumn(in: viewport)
+    case .cursor: Cursor.contentColumn(in: viewport)
+    default: viewport.insetBy(dx: (viewport.width - 768) / 2, dy: 0)
+    }
     func appKit(_ rect: CGRect) -> CGRect {
         CGRect(x: rect.minX, y: size.height - rect.maxY, width: rect.width, height: rect.height)
     }
