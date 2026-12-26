@@ -49,13 +49,35 @@ private struct PreviewPane {
     try await renderSideChat(.antigravity, main: main, side: side, target: "second")
 }
 
+@Test(.enabled(if: ProcessInfo.processInfo.environment["LOCAL_TTS_PREVIEW_DIR"] != nil))
+@MainActor func previewHermesSideChat() async throws {
+    let main = PreviewPane(viewport: CGRect(x: 0, y: 46, width: 580, height: 214), gutter: 24,
+                           prompt: "What happens in a split view?", lines: [
+        "Each visible Hermes pane tracks its own transcript and scroll position.",
+        "Start playback in either pane without moving keyboard focus.",
+        "Highlights and buttons stay inside the pane you chose."
+    ])
+    let side = PreviewPane(viewport: CGRect(x: 579, y: 46, width: 600, height: 214), gutter: 24,
+                           prompt: "Does closing one pane affect the other?", lines: [
+        "Closing the reading pane stops playback immediately.",
+        "Closing the other pane leaves the active reading untouched.",
+        "Hidden tabs stay out of discovery until they become visible."
+    ])
+    try await renderSideChat(.hermes, main: main, side: side, target: "untouched.")
+}
+
 /// Two synthetic conversations. Only the side reply is playing. No real
 /// window, selection or chat text is captured.
 @MainActor private func renderSideChat(_ app: ChatApp, main: PreviewPane, side: PreviewPane,
                                        target: String) async throws {
     _ = NSApplication.shared
     let path = try #require(ProcessInfo.processInfo.environment["LOCAL_TTS_PREVIEW_DIR"])
-    let filename = app == .antigravity ? "AntigravitySideChat.png" : "SideChat.png"
+    let filename: String
+    switch app {
+    case .antigravity: filename = "AntigravitySideChat.png"
+    case .hermes, .hermesDesktop: filename = "HermesSideChat.png"
+    default: filename = "SideChat.png"
+    }
     let output = URL(fileURLWithPath: path, isDirectory: true).appending(path: filename)
     let size = CGSize(width: side.viewport.maxX, height: side.viewport.maxY)
     let canvas = CGRect(origin: .zero, size: size)
@@ -171,7 +193,12 @@ private struct PreviewPane {
             CGRect(x: side.viewport.minX, y: size.height - side.viewport.minY,
                    width: side.viewport.width, height: 0.5).fill()
         }
-        let title = app == .antigravity ? "Antigravity" : "ChatGPT"
+        let title: String
+        switch app {
+        case .antigravity: title = "Antigravity"
+        case .hermes, .hermesDesktop: title = "Hermes Agent"
+        default: title = "ChatGPT"
+        }
         for (label, x) in [(title, main.viewport.minX), ("Side chat", side.viewport.minX)] {
             (label as NSString).draw(at: CGPoint(x: x + 16, y: size.height - headerHeight / 2 - 9), withAttributes: [
                 .font: NSFont.systemFont(ofSize: 15, weight: .semibold), .foregroundColor: NSColor.black

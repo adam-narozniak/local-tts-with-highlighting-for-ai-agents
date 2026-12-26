@@ -15,7 +15,8 @@ struct ScrollAlignment {
     private var motion = WheelMotion()
     private(set) var bounceOffsetY: CGFloat = 0
 
-    mutating func present(_ raw: OverlayLayout, spoken: SpokenRange?, scroll: ScrollPhase) -> OverlayLayout {
+    mutating func present(_ raw: OverlayLayout, spoken: SpokenRange?, scroll: ScrollPhase,
+                          sticky: Set<String> = []) -> OverlayLayout {
         let dy: CGFloat
         if case .bounce(let offset) = scroll, let distance = raw.pointsToBottom,
            distance == 0 || bounceOffsetY < 0 {
@@ -25,7 +26,7 @@ struct ScrollAlignment {
             bounceOffsetY = offset
             dy = offset
         } else {
-            let lead = correction(for: raw, spoken: spoken, scroll: scroll)
+            let lead = correction(for: raw, spoken: spoken, scroll: scroll, sticky: sticky)
             dy = max(lead, -(raw.pointsToBottom ?? .infinity))
         }
         func move(_ rect: CGRect) -> CGRect { rect.offsetBy(dx: 0, dy: dy) }
@@ -33,27 +34,40 @@ struct ScrollAlignment {
             WordGeometry.visiblePart(of: move(rect), in: raw.viewport)
         }
         let words = raw.word.compactMap(visible)
+        let anchors: [String: CGRect]
+        if dy == 0 {
+            anchors = raw.anchors
+        } else {
+            anchors = Dictionary(uniqueKeysWithValues: raw.anchors.map { id, rect in
+                // A sticky prompt pinned near the top does not move with the document.
+                let pinned = sticky.contains(id) && rect.minY <= raw.viewport.minY + 48
+                return (id, pinned ? rect : move(rect))
+            })
+        }
         return OverlayLayout(viewport: raw.viewport,
-                             anchors: dy == 0 ? raw.anchors : raw.anchors.mapValues(move),
+                             anchors: anchors,
                              word: words,
                              sentence: words.isEmpty ? [] : raw.sentence.compactMap(visible),
                              pointsToBottom: raw.pointsToBottom)
     }
 
-    private mutating func correction(for raw: OverlayLayout, spoken: SpokenRange?, scroll: ScrollPhase) -> CGFloat {
+    private mutating func correction(for raw: OverlayLayout, spoken: SpokenRange?, scroll: ScrollPhase,
+                                     sticky: Set<String>) -> CGFloat {
         guard case .wheel = scroll else {
             self = ScrollAlignment()
             return 0
         }
 
-        // Retain a row while it is visible. Crossing from one message to
-        // another must never be interpreted as a very large scroll step.
+        // Retain a non-sticky row while it is visible. Crossing from one message
+        // to another or tracking a sticky prompt that freezes at the top must
+        // never corrupt the wheel motion step.
         let id: String
         let range: NSRange?
         let rect: CGRect
-        if let reference, reference.sentence == nil, let row = raw.anchors[reference.messageID] {
+        if let reference, reference.sentence == nil, !sticky.contains(reference.messageID),
+           let row = raw.anchors[reference.messageID] {
             (id, range, rect) = (reference.messageID, nil, row)
-        } else if let row = raw.anchors.min(by: {
+        } else if let row = raw.anchors.filter({ !sticky.contains($0.key) }).min(by: {
             abs($0.value.midY - raw.viewport.midY) < abs($1.value.midY - raw.viewport.midY)
         }) {
             (id, range, rect) = (row.key, nil, row.value)

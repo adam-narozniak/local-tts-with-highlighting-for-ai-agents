@@ -17,7 +17,7 @@ public final class TextLayoutAccess {
     public func prepare() {
         guard ChatReader.isTrusted else { return }
         sessions = sessions.filter { !$0.value.process.isTerminated }
-        for host in [ChatApp.chatGPT, .antigravity] {
+        for host in ChatApp.allCases where host != .legacyChatGPT {
             for chat in NSRunningApplication.runningApplications(withBundleIdentifier: host.rawValue)
             where sessions[chat.processIdentifier] == nil {
                 let app = AXUIElementCreateApplication(chat.processIdentifier)

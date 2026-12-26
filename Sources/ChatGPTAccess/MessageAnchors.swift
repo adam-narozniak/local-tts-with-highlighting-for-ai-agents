@@ -69,7 +69,19 @@ struct MessageAnchors {
         rows.compactMapValues { anchor(for: $0.offsetBy(dx: 0, dy: offset)) }
     }
 
-    private func anchor(for box: CGRect) -> CGRect? {
+    /// A sticky prompt stays pinned near the top while its reply scrolls
+    /// underneath. Drop any non-sticky anchor whose button would collide
+    /// with the pinned prompt's button.
+    func mergingSticky(_ rows: [String: CGRect], sticky: [String: CGRect]) -> [String: CGRect] {
+        guard !sticky.isEmpty else { return rows }
+        var result = rows.filter { _, row in
+            sticky.values.allSatisfy { abs($0.midY - row.midY) >= 36 }
+        }
+        for (id, row) in sticky { result[id] = row }
+        return result
+    }
+
+    func anchor(for box: CGRect) -> CGRect? {
         // Chromium pins fully clipped text to a 1 pt rectangle. A clipped
         // multi-line frame can be taller, but its original top is lost.
         guard box.height >= 10, box.minY > viewport.minY, box.intersects(viewport) else { return nil }

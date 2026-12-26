@@ -242,7 +242,7 @@ private let continuityCheck = ProcessInfo.processInfo.environment["LOCAL_TTS_LIV
 @Test(.enabled(if: ProcessInfo.processInfo.environment["LOCAL_TTS_LIVE_CLIPPED"] == "1"))
 func liveAntigravityClippedReplies() async throws {
     let reader = try await liveReader()
-    try #require(reader.target.app == .antigravity)
+    try #require(reader.target.app == .antigravity || reader.target.app.isHermes)
     let window = try await reader.snapshot(includeSelection: false)
     try #require(!window.panes.isEmpty)
     for (pane, snapshot) in window.panes {
