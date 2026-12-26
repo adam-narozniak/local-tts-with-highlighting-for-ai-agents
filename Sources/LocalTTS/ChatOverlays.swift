@@ -58,8 +58,8 @@ final class ChatOverlays {
         hideHighlight()
     }
 
-    func showControls(in viewport: CGRect?, model: AppModel) {
-        guard let viewport, let position = TransportLayout.frame(in: viewport) else {
+    func showControls(in viewport: CGRect?, model: AppModel, app: ChatApp? = nil) {
+        guard let viewport, let position = TransportLayout.frame(in: viewport, app: app) else {
             if controls.isVisible { controls.orderOut(nil) }
             return
         }

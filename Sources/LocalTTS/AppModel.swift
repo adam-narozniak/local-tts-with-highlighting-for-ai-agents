@@ -553,7 +553,7 @@ final class AppModel {
         overlays.showButtons(layout.anchors, active: reading ? activeMessage : nil, playing: player.playing,
                              viewport: layout.viewport, allowNarrow: reader.target.app.allowsNarrowButtons)
         guard reading else { return }
-        overlays.showControls(in: player.active ? layout.viewport : nil, model: self)
+        overlays.showControls(in: player.active ? layout.viewport : nil, model: self, app: reader.target.app)
         if tracking && marker != nil && layout.word.isEmpty && autoFollow {
             followSuspended = true
         } else if followSuspended && !tracking && !layout.word.isEmpty {

@@ -61,7 +61,8 @@ private func panes(_ nodes: [Node]) -> [WebChatPane] {
     let answer = reply("bb1234", [line, section("bb1234", 2, [code])])
     let pane = try #require(panes([chat("main", [prompt("aa1234"), answer])]).first)
     #expect(pane.clips == ["question-aa1234": "human-aa1234"])
-    #expect(pane.stickyPrompts == ["prompt-aa1234": "prompt-aa1234"])
+    #expect(pane.stickyPrompts == ["prompt-aa1234"])
+    #expect(pane.pinnedAbove == ["answer-bb1234": "prompt-aa1234"])
     let transcript = Cursor.transcript(pane.turns, streaming: pane.streaming)
     #expect(transcript.passages.map(\.message.role) == [.user, .assistant])
     #expect(transcript.passages.first?.message.text == "How?")
@@ -181,4 +182,15 @@ private func panes(_ nodes: [Node]) -> [WebChatPane] {
     let pinned = CGRect(x: 607, y: -810, width: 319, height: 34)
     let glyph = CGRect(x: 627, y: -782, width: 50, height: 17)
     #expect(WebChatPane.clip(glyph, below: pinned) == CGRect(x: 627, y: -776, width: 50, height: 11))
+}
+
+@Test func cursorPinnedPromptStillCoversTheReplyDuringEditing() throws {
+    var editing = prompt("aa1234")
+    editing.children = [Node(id: "input", role: "AXTextArea", classes: ["aislash-editor-input"], text: "Draft")]
+    let first = reply("bb1234", [section("bb1234", 0, [text("part", "First")])])
+    let second = reply("cc1234", [section("cc1234", 0, [text("end", "Second")])])
+    let pane = try #require(panes([chat("main", [editing, first, second])]).first)
+    #expect(pane.pinnedAbove == [first.id: editing.id, second.id: editing.id])
+    #expect(pane.stickyPrompts == [editing.id])
+    #expect(Cursor.transcript(pane.turns, streaming: false).passages.map(\.message.text) == ["First", "Second"])
 }

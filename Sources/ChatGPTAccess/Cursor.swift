@@ -100,16 +100,27 @@ enum Cursor: WebChatParser {
         }
         var pane = WebChatPane(viewport: timeline.id, container: root.id, column: timeline.id,
                                editors: editors, streaming: active)
+        var pinned: String?
         func collect(_ node: Node) {
             guard !excluded(node), !isTimeline(node), !isPane(node), node.role != "AXWebArea" else { return }
-            if isRow(node) { collectRow(node, in: &pane); return }
+            if isRow(node) {
+                if node.classes.contains("composer-sticky-human-message") {
+                    pinned = node.id
+                    pane.stickyPrompts.insert(node.id)
+                }
+                collectRow(node, in: &pane, pinned: &pinned)
+                return
+            }
+            let pair = node.classes.contains("composer-human-ai-pair-container")
+            if pair { pinned = nil }
             for child in node.children { collect(child) }
+            if pair { pinned = nil }
         }
         for child in timeline.children { collect(child) }
         return pane
     }
 
-    private static func collectRow(_ row: Node, in pane: inout WebChatPane) {
+    private static func collectRow(_ row: Node, in pane: inout WebChatPane, pinned: inout String?) {
         guard row.identifier.hasPrefix("bubble-") else { return }
         let token = row.identifier.dropFirst("bubble-".count)
         guard !token.isEmpty else { return }
@@ -142,9 +153,10 @@ enum Cursor: WebChatParser {
         for child in row.children { visit(child, prompt: nil) }
         if !prompts.isEmpty {
             if stop { pane.streaming = true }
-            if row.classes.contains("composer-sticky-human-message") { pane.stickyPrompts[row.id] = row.id }
+            if pinned != row.id { pinned = nil }
             pane.turns.append(.init(id: row.id, role: .user, content: prompts, ownsClicks: editsOnClick))
         } else if !reply.isEmpty {
+            pane.pinnedAbove[row.id] = pinned
             pane.turns.append(.init(id: row.id, role: .assistant, content: reply))
         }
     }

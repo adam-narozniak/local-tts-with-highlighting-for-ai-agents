@@ -51,7 +51,7 @@ import Testing
     let output = URL(fileURLWithPath: path, isDirectory: true).appending(path: filename)
     let size = CGSize(width: app == .devin || app == .cursor ? 736 : 930, height: 310)
     let canvas = CGRect(origin: .zero, size: size)
-    let viewport = canvas.divided(atDistance: 56, from: .minYEdge).remainder
+    let viewport = canvas.divided(atDistance: app == .cursor ? 72 : 56, from: .minYEdge).remainder
     let column = switch app {
     case .devin: Devin.contentColumn(in: viewport)
     case .cursor: Cursor.contentColumn(in: viewport)
@@ -90,7 +90,7 @@ import Testing
     }
     let play = try buttonFrame("prompt"), pause = try buttonFrame("reply")
     #expect(play.midX == pause.midX && pause.maxX <= column.minX)
-    let strip = try #require(TransportLayout.frame(in: viewport))
+    let strip = try #require(TransportLayout.frame(in: viewport, app: app))
     #expect(strip.midX == column.midX)
 
     let suite = "LocalTTS.preview.\(UUID().uuidString)"
@@ -209,4 +209,15 @@ import Testing
         #expect(!button.intersects(rail) && !button.intersects(navigation))
         #expect(viewport.contains(button))
     }
+}
+
+@Test @MainActor func cursorControlsClearThePinnedPrompt() throws {
+    let area = CGRect(x: 607, y: -810, width: 319, height: 577)
+    let line = CGRect(x: 626, y: -802, width: 207, height: 17)
+    let strip = try #require(TransportLayout.frame(in: area, app: .cursor))
+    #expect(strip.maxY <= area.minY)
+    let layout = MessageAnchors(viewport: area, column: Cursor.contentColumn(in: area))
+    let anchor = try #require(layout.anchor(for: line))
+    let play = try #require(MessageButton.frame(for: anchor, in: area, allowNarrow: ChatApp.cursor.allowsNarrowButtons))
+    #expect(!strip.intersects(play) && play.maxX < line.minX)
 }

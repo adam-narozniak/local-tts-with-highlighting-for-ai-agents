@@ -245,7 +245,11 @@ private final class PaneReader {
         guard !stickyIDs.isEmpty else { return rows }
         let sticky = stickyLines(messages, regular: regular, stickyIDs: stickyIDs,
                                  in: sample, layout: layout, glyph: glyph, frameOf: frameOf)
-        return layout.mergingSticky(rows, sticky: sticky)
+        let visible = rows.filter { id, line in
+            guard let header = sample.capture.pinnedAbove[id]?.frame, header.height > 4 else { return true }
+            return line.minY >= header.maxY
+        }
+        return layout.mergingSticky(visible, sticky: sticky)
     }
 
     /// Measure only sticky prompts near the visible non-sticky window so
@@ -567,16 +571,21 @@ private final class Sample {
         guard !rects.isEmpty, !capture.stickyMessageIDs.isEmpty,
               !capture.stickyMessageIDs.contains(baseID),
               let sticky = stickyOccluder(for: baseID) else { return rects }
-        if !capture.stickyFrames.isEmpty {
+        if capture.pinnedAbove[baseID] != nil {
             return rects.compactMap { WebChatPane.clip($0, below: sticky) }
         }
         return rects.compactMap { Hermes.clip($0, outside: sticky) }
     }
 
     private func stickyOccluder(for baseID: String) -> CGRect? {
+        if !capture.pinnedAbove.isEmpty {
+            guard let header = capture.pinnedAbove[baseID]?.frame, header.height > 4,
+                  header.intersects(viewport) else { return nil }
+            return header
+        }
         guard let index = capture.orderedPassages.firstIndex(where: { $0.message.id == baseID }),
               let sticky = capture.orderedPassages[..<index].last(where: { capture.stickyMessageIDs.contains($0.message.id) }),
-              let run = sticky.runs.first, let box = capture.stickyFrames[sticky.message.id]?.frame ?? frame(run.sourceID),
+              let run = sticky.runs.first, let box = frame(run.sourceID),
               box.height >= 10, box.intersects(viewport) else { return nil }
         return box
     }
@@ -708,7 +717,7 @@ private final class Capture {
     // are hidden. The playback map alone has no neighboring messages.
     private(set) var orderedPassages: [Passage] = []
     private(set) var stickyMessageIDs: Set<String> = []
-    private(set) var stickyFrames = [String: AXUIElement]()
+    private(set) var pinnedAbove = [String: AXUIElement]()
     private var region: AXUIElement?
     private(set) var sessionID: String?
     private(set) var sessionIsGenerating: Bool?
@@ -1131,8 +1140,8 @@ private extension Capture {
             let pane = Capture(windowOf: self, region: region, pane: id)
             pane.container = elements[candidate.container]
             pane.gutterControls = candidate.gutterControls.compactMap { elements[$0] }
-            pane.stickyFrames = candidate.stickyPrompts.compactMapValues { elements[$0] }
-            pane.stickyMessageIDs = Set(pane.stickyFrames.keys)
+            pane.pinnedAbove = candidate.pinnedAbove.compactMapValues { elements[$0] }
+            pane.stickyMessageIDs = candidate.stickyPrompts
             // The overlay spans the pane. Only its centered button covers text.
             if let overlay = candidate.jumpOverlay.flatMap({ elements[$0] }) {
                 pane.jumpControl = (overlay.value("AXChildren") as? [AXUIElement])?.first {

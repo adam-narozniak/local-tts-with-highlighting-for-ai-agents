@@ -28,7 +28,9 @@ struct WebChatPane {
     var footer: String?
     var editors = [String]()
     var streaming = false
-    var stickyPrompts = [String: String]()
+    var stickyPrompts = Set<String>()
+    /// Reply ID to the row that can cover it, even when that row is an editor.
+    var pinnedAbove = [String: String]()
     var completedReplies = Set<String>()
     var turns = [Transcript.Blocks]()
     var clips = [String: String]()
