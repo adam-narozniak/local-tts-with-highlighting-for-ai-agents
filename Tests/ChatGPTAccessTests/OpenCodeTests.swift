@@ -98,3 +98,15 @@ private func timeline(_ rows: [Node], busy: Bool = false) -> Transcript {
     #expect(OpenCode.visibleParts(of: button, beside: button).isEmpty)
     #expect(OpenCode.visibleParts(of: line, beside: button.offsetBy(dx: 0, dy: 38)) == [line])
 }
+
+@Test func openCodeMissingOrAmbiguousCaptionBoundsKeepNativeClicks() {
+    let text = "🧪 Try read then read now"
+    let plain = (text as NSString).range(of: "read")
+    let link = (text as NSString).range(of: "read", options: .backwards)
+    let box = CGRect(x: 120, y: 30, width: 28, height: 18)
+    let labels = [("read", box)]
+    #expect(OpenCode.links(in: text, labels: labels) { $0 == link ? box : nil } == [link])
+    #expect(OpenCode.links(in: text, labels: labels) { _ in nil } == [plain, link])
+    #expect(OpenCode.links(in: text, labels: labels) { _ in box } == [plain, link])
+    #expect(OpenCode.links(in: text, labels: labels) { $0 == plain ? box.offsetBy(dx: -72, dy: 0) : nil } == [plain, link])
+}

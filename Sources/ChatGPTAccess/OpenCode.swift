@@ -113,28 +113,24 @@ enum OpenCode {
     /// offsets in that value and never append a separate accessible label.
     static func links(in text: String, labels: [(String, CGRect?)],
                       bounds: (NSRange) -> CGRect?) -> [NSRange] {
-        var result = [NSRange]()
-        let value = text as NSString
+        var result = IndexSet()
         for (caption, frame) in labels where !caption.isEmpty {
-            var start = result.last.map(NSMaxRange) ?? 0
-            var best: NSRange?
-            var distance = CGFloat.infinity
-            while start < value.length {
-                let match = value.range(of: caption, options: .literal,
-                                        range: NSRange(location: start, length: value.length - start))
-                guard match.location != NSNotFound else { break }
-                if best == nil { best = match }
-                guard let frame, let box = bounds(match) else { break }
-                let delta = abs(box.minX - frame.minX) + abs(box.minY - frame.minY)
-                if delta < distance {
-                    best = match
-                    distance = delta
+            let matches = text.ranges(of: caption).map { NSRange($0, in: text) }
+            // Only disambiguate a repeated caption by a unique matching
+            // frame. Missing or tied bounds leave all plausible clicks with
+            // the host, even if a different occurrence is measurable.
+            var candidates = matches
+            if matches.count > 1, let frame {
+                let aligned = matches.filter { match in
+                    guard let box = bounds(match) else { return false }
+                    return abs(box.minX - frame.minX) <= 1 && abs(box.minY - frame.minY) <= 1
                 }
-                if delta < 1 { break }
-                start = NSMaxRange(match)
+                if aligned.count == 1 { candidates = aligned }
             }
-            if let best { result.append(best) }
+            for match in candidates {
+                result.insert(integersIn: match.location..<NSMaxRange(match))
+            }
         }
-        return result
+        return result.rangeView.map(NSRange.init)
     }
 }
