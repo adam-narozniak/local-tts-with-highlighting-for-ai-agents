@@ -16,9 +16,31 @@ private func liveReader() async throws -> ChatReader {
     return ChatReader(target: try #require(await ChatTarget.frontmost))
 }
 
-@Test(.enabled(if: ProcessInfo.processInfo.environment["LOCAL_TTS_LIVE_TEST"] == "1"))
-func liveChatPositions() async throws {
-    let chat = try await liveReader()
+// Preparing detailed layout can rebuild the entire Rune tree. Keep the
+// request active for the whole measurement and serialize changes to it.
+@Suite(.serialized) @MainActor
+struct StationaryLiveChecks {
+    private func measure(_ check: (ChatReader) async throws -> Void) async throws {
+        let chat = try await liveReader()
+        let layout = TextLayoutAccess()
+        layout.prepare(for: chat.target)
+        defer { layout.stop() }
+        try await Task.sleep(for: .seconds(2))
+        try await check(chat)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["LOCAL_TTS_LIVE_TEST"] == "1"))
+    func liveChatPositions() async throws {
+        try await measure(checkPositions)
+    }
+
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["LOCAL_TTS_LIVE_WORDS"] == "1"))
+    func livePlainTextWordTargets() async throws {
+        try await measure(checkPlainTextWordTargets)
+    }
+}
+
+private func checkPositions(_ chat: ChatReader) async throws {
     let window = try await chat.snapshot(includeSelection: false)
     let readable = window.panes.filter { !$0.value.messages.isEmpty }
     let count = readable.count
@@ -49,7 +71,14 @@ private func checkPositions(_ chat: ChatReader, snapshot: ChatSnapshot, pane: Ch
                   let box = sample.word.first else { continue }
             #expect(sample.viewport.contains(box))
             if sentence != nil { #expect(sample.sentence.contains { $0.intersects(box) }) }
-            #expect(Set(sample.anchors.values.map(\.minX)).count <= 1)
+            if chat.target.app == .kiro {
+                for line in sample.anchors.values {
+                    let panel = MessageAnchors.buttonFrame(for: line, in: sample.viewport, allowNarrow: true)
+                    #expect(panel?.intersects(box) != true)
+                }
+            } else {
+                #expect(Set(sample.anchors.values.map(\.minX)).count <= 1)
+            }
             let center = CGPoint(x: box.midX, y: box.midY)
             if let hit = await chat.word(at: center, in: snapshot.messages, pane: pane),
                hit.id == message.id, NSLocationInRange(hit.offset, source.range) {
@@ -77,9 +106,7 @@ private func checkPositions(_ chat: ChatReader, snapshot: ChatSnapshot, pane: Ch
 // Use a stationary conversation. Link clicks intentionally belong to the
 // host app. Start from the spoken text, so a failed hit test
 // on a wrapped or styled word cannot silently remove it from the sample.
-@Test(.enabled(if: ProcessInfo.processInfo.environment["LOCAL_TTS_LIVE_WORDS"] == "1"))
-func livePlainTextWordTargets() async throws {
-    let chat = try await liveReader()
+private func checkPlainTextWordTargets(_ chat: ChatReader) async throws {
     let window = try await chat.snapshot(includeSelection: false)
     let readable = window.panes.filter { !$0.value.messages.isEmpty }
     let count = readable.count

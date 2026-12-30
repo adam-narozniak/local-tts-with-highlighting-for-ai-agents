@@ -1,3 +1,4 @@
+import ChatGPTAccess
 import SwiftUI
 
 /// The web player is centered on the readable column. The desktop viewport
@@ -6,13 +7,17 @@ enum TransportLayout {
     static let width: CGFloat = 560
     static let height: CGFloat = 60
 
-    static func frame(in viewport: CGRect) -> CGRect? {
-        guard viewport.width >= 300 else { return nil }
-        let width = min(Self.width, viewport.width - 24)
+    static func frame(in viewport: CGRect, app: ChatApp? = nil) -> CGRect? {
+        // The default VS Code secondary sidebar can be only 289 pt.
+        let margin: CGFloat = app == .vsCode && viewport.width < 300 ? 6 : 12
+        guard viewport.width - 2 * margin >= 276 else { return nil }
+        let width = min(Self.width, viewport.width - 2 * margin)
         // AppKit floors a half-point window origin. Match it so an odd
         // chat width doesn't request another move on every layout pass.
         let x = (viewport.midX - width / 2).rounded(.down)
-        return CGRect(x: x, y: viewport.minY - 42, width: width, height: height)
+        // Leave the entire pinned prompt visible in editor chat panes.
+        let clearance: CGFloat = app == .cursor || app == .vsCode || app == .kiro || app == .xcode ? height : 42
+        return CGRect(x: x, y: viewport.minY - clearance, width: width, height: height)
     }
 }
 

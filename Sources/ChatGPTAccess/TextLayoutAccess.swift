@@ -14,12 +14,12 @@ public final class TextLayoutAccess {
 
     public init() {}
 
-    public func prepare() {
+    public func prepare(for target: ChatTarget? = nil) {
         guard ChatReader.isTrusted else { return }
         sessions = sessions.filter { !$0.value.process.isTerminated }
-        for host in ChatApp.allCases where host != .legacyChatGPT {
+        for host in ChatApp.allCases where host != .legacyChatGPT && host != .xcode && (target == nil || host == target?.app) {
             for chat in NSRunningApplication.runningApplications(withBundleIdentifier: host.rawValue)
-            where sessions[chat.processIdentifier] == nil {
+            where sessions[chat.processIdentifier] == nil && (target == nil || chat.processIdentifier == target?.pid) {
                 let app = AXUIElementCreateApplication(chat.processIdentifier)
                 AXUIElementSetMessagingTimeout(app, 0.3)
                 guard let enabled = Self.enabled(on: app) else { continue }

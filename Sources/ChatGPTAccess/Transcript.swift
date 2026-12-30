@@ -24,7 +24,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         init(pane: ChatPane, runs: [Passage.Run], links: IndexSet? = nil) {
             self.pane = pane
             self.runs = runs
-            self.links = links ?? runs.coverage(of: \.isLink)
+            self.links = links ?? runs.linkCoverage
         }
     }
 
@@ -141,7 +141,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable {
         }
         // Only the chosen anchors can add link roles. A displaced link
         // must not reserve the identical plain label it briefly occupied.
-        links.formUnion(anchors.coverage(of: \.isLink))
+        links.formUnion(anchors.linkCoverage)
         var accepted = self
         accepted.origin = Origin(pane: origin.pane, runs: anchors, links: links)
         return accepted
@@ -283,7 +283,16 @@ public struct ChatSnapshot: Sendable {
     public let selection: ChatMessage?
     public let isStreaming: Bool
 
-    public init(messages: [ChatMessage], selection: ChatMessage?, isStreaming: Bool) {
+    /// Only hosts with a stable, process-scoped conversation key supply this.
+    /// Other snapshots establish continuity through their shared message IDs.
+    package let sessionID: String?
+    /// The composer can still show Stop when the generating reply is unmounted.
+    package let sessionIsGenerating: Bool
+
+    public init(messages: [ChatMessage], selection: ChatMessage?, isStreaming: Bool,
+                sessionID: String? = nil, sessionIsGenerating: Bool? = nil) {
+        self.sessionID = sessionID
+        self.sessionIsGenerating = sessionIsGenerating ?? isStreaming
         self.messages = messages
         self.selection = selection
         self.isStreaming = isStreaming
@@ -291,7 +300,7 @@ public struct ChatSnapshot: Sendable {
 }
 
 /// A projection of the accessibility tree. No AppKit objects cross the reader actor boundary.
-struct Node {
+struct Node: Sendable {
     let id: String
     let role: String
     var subrole = ""
@@ -299,6 +308,10 @@ struct Node {
     var text = ""
     var children: [Node] = []
     var columnHeaders: Set<String> = []
+    var identifier = ""
+    var startsParagraph = false
+    var unloadedCode = false
+    var inlineLinks: [NSRange] = []
 
     var isEditor: Bool {
         ["AXTextArea", "AXTextField", "AXComboBox"].contains(role) || subrole == "AXSecureTextField"
@@ -308,6 +321,7 @@ struct Node {
     /// buttons. Both own clicks, but their visible labels belong in speech.
     var isLink: Bool {
         if role == "AXLink" { return true }
+        if (role == "AXButton" || role == "AXPopUpButton") && classes.contains("chat-markdown-file-link") { return true }
         guard role == "AXButton" else { return false }
         if classes.isSuperset(of: ["inline-pill", "text-link"]) { return true }
         return classes.contains {
@@ -385,6 +399,7 @@ struct Node {
         classes.contains { name in
             let lower = name.lowercased()
             return lower.hasPrefix("codeblock") || lower.hasPrefix("code-block") || lower.hasPrefix("codecontent-")
+                || lower == "epitaxy-codeblock" || lower == "epitaxy-fence"
                 || lower == "hljs" || lower == "md-code-block" || lower == "md-pre"
                 || lower == "cm-content" || lower.hasPrefix("pre-")
                 || lower == "group/code" || lower == "aui-shiki" || lower == "shiki"
@@ -425,6 +440,8 @@ struct Passage {
         // A list item can start with another list. Both markers precede
         // the first spoken leaf, in outer-to-inner order.
         var listMarkers: [String] = []
+        // Native links within a single leaf, always in source coordinates.
+        var inlineLinks: [NSRange] = []
 
         func messageOffset(for local: Int) -> Int {
             local - sourceStart + range.location
@@ -476,6 +493,13 @@ struct Passage {
             match = source.range(of: pattern, options: .regularExpression)
         }
         guard match.location != NSNotFound, match.length > 0 else { return nil }
+        let repeated = list?.repeated ?? (source.range(of: source.substring(with: match), options: [.literal, .backwards]) != match)
+        return selected(range: match, repeated: repeated)
+    }
+
+    func selected(range match: NSRange, repeated: Bool = false) -> Passage? {
+        guard match.length > 0, Range(match, in: message.text) != nil else { return nil }
+        let source = message.text as NSString
         func overlap(_ range: NSRange) -> NSRange? {
             let common = NSIntersectionRange(match, range)
             guard common.length > 0 else { return nil }
@@ -491,11 +515,8 @@ struct Passage {
             return Run(sourceID: run.sourceID, range: selected,
                        sourceStart: run.sourceStart + match.location + selected.location - run.range.location,
                        previousID: run.previousID, isCode: run.isCode, isLink: run.isLink,
-                       isTableCell: run.isTableCell)
+                       isTableCell: run.isTableCell, inlineLinks: run.inlineLinks)
         }
-        // A numbered marker can disambiguate otherwise identical items.
-        // Check for duplicates in the representation Chromium matched.
-        let repeated = list?.repeated ?? (source.range(of: selection.text, options: [.literal, .backwards]) != match)
         return Passage(message: selection, runs: repeated ? [] : fragments, in: message.origin?.pane)
     }
 
@@ -561,13 +582,25 @@ struct Transcript {
         var lastParagraph: String?
         var lastCodeBlock: String?
 
+        /// A virtualized fence still separates two prose sections. Reserve
+        /// one silent UTF-16 unit for Stop and Skip, with no AX glyph target.
+        mutating func reserveCodeBoundary() {
+            // Match append's prose prefix when the fence loads mid-stream.
+            if !text.isEmpty { text += "\n" }
+            blocks.append(NSRange(location: text.utf16.count, length: 1))
+            text += "\n"
+            lastParagraph = nil
+            lastCodeBlock = nil
+        }
+
         mutating func append(_ node: Node, paragraph: String, codeBlock: String?, link: Bool) {
             guard !node.text.isEmpty else { return }
             let sameLine = paragraph == lastParagraph
             if !sameLine && !text.isEmpty { text += "\n" }
             let range = NSRange(location: text.utf16.count, length: node.text.utf16.count)
             runs.append(.init(sourceID: node.id, range: range, sourceStart: 0,
-                              previousID: sameLine ? runs.last?.sourceID : nil, isCode: codeBlock != nil, isLink: link))
+                              previousID: sameLine ? runs.last?.sourceID : nil, isCode: codeBlock != nil,
+                              isLink: link, inlineLinks: node.inlineLinks))
             if let codeBlock {
                 // Group the lines of one block, never two adjacent blocks.
                 if lastCodeBlock == codeBlock, let previous = blocks.last {
@@ -596,6 +629,8 @@ struct Transcript {
         let id: String
         let role: ChatRole
         var content: [Node] = []
+        // Some hosts turn the whole prompt into an Edit control.
+        var ownsClicks = false
     }
 
     init(turns: [Blocks], streaming: Bool, pane: ChatPane = .main, excluding: (Node) -> Bool = { _ in false }) {
@@ -604,7 +639,7 @@ struct Transcript {
             turn = Turn(id: blocks.id, role: blocks.role)
             for block in blocks.content {
                 visit(block, paragraph: block.id, codeBlock: block.subrole == "AXCodeStyleGroup" ? block.id : nil,
-                      excluding: excluding)
+                      inLink: blocks.ownsClicks, excluding: excluding)
             }
             finish()
         }
@@ -613,7 +648,8 @@ struct Transcript {
 
     private mutating func finish() {
         defer { turn = nil }
-        guard let turn, !turn.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        guard let turn, !turn.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            || turn.runs.isEmpty && !turn.blocks.isEmpty else { return }
         let message = ChatMessage(id: turn.id, role: turn.role, text: turn.text, codeRanges: turn.blocks,
                                   tables: turn.tables)
         passages.append(Passage(message: message, runs: turn.runs, in: pane))
@@ -623,9 +659,10 @@ struct Transcript {
                                 inFooter: Bool = false, inLink: Bool = false,
                                 excluding: (Node) -> Bool = { _ in false }) {
         guard !node.excluded, !excluding(node) else { return }
+        if node.unloadedCode { turn?.reserveCodeBoundary(); return }
         if node.suppliesText(hasChildren: !node.children.isEmpty) {
             if !inFooter {
-                turn?.append(node, paragraph: paragraph ?? node.id, codeBlock: codeBlock,
+                turn?.append(node, paragraph: node.startsParagraph ? node.id : paragraph ?? node.id, codeBlock: codeBlock,
                              link: inLink || node.isLink || node.isUserBubbleControl)
             }
             return

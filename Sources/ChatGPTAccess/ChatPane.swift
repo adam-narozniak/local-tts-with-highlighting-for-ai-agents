@@ -6,10 +6,10 @@ public enum ChatPane: Hashable, Sendable {
     case main
     case side(String)
 
-    // Only ChatGPT's side tab uses the closing line. In Antigravity,
+    // Long Xcode replies and ChatGPT side tabs can open at the end. In Antigravity,
     // switching ends can move Play an entire pane in one scroll step.
     func canAnchorLastLine(in app: ChatApp) -> Bool {
-        app == .chatGPT && self != .main
+        (app == .chatGPT || app == .xcode) && self != .main
     }
 }
 

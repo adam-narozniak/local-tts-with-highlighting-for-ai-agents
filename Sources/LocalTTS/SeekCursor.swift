@@ -20,6 +20,7 @@ final class SeekCursor {
         }
     }
 
+    private let host: @MainActor () -> ChatTarget?
     private let resolve: @MainActor (CGPoint) async -> Target?
     private let display: @MainActor (Bool) -> Void
     private var lookup: Task<Void, Never>?
@@ -33,6 +34,7 @@ final class SeekCursor {
     init(host: @escaping @MainActor () -> ChatTarget? = { ChatTarget.frontmost },
          display: (@MainActor (Bool) -> Void)? = nil,
          resolve: @escaping @MainActor (CGPoint) async -> Target?) {
+        self.host = host
         self.resolve = resolve
         if let display {
             self.display = display
@@ -53,7 +55,7 @@ final class SeekCursor {
 
     private func inChat(_ point: CGPoint) -> Bool {
         guard let viewport, viewport.contains(point) else { return false }
-        return TransportLayout.frame(in: viewport)?.contains(point) != true
+        return TransportLayout.frame(in: viewport, app: host()?.app)?.contains(point) != true
     }
 
     /// Only take over motion inside the measured portion of the current

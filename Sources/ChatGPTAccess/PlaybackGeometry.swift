@@ -52,7 +52,7 @@ extension Passage {
             return (live, shift)
         }
         var uncertain = original.links
-        uncertain.subtract(mapped.map(\.run).coverage(of: \.isLink))
+        uncertain.subtract(mapped.map(\.run).linkCoverage)
         // A moved leaf and a newly accepted suffix can refer to the
         // same live glyph. Reserve neither occurrence until there is
         // one inverse seek offset for every displayed character.
@@ -140,6 +140,22 @@ extension Passage.Run {
 }
 
 extension Array where Element == Passage.Run {
+    /// Remember native links even if a later capture exposes just the
+    /// paragraph value. A selection or a remapped tail may start mid-leaf.
+    var linkCoverage: IndexSet {
+        var result = coverage(of: \.isLink)
+        for run in self where !run.inlineLinks.isEmpty {
+            let local = NSRange(location: run.sourceStart, length: run.range.length)
+            for link in run.inlineLinks {
+                let part = NSIntersectionRange(link, local)
+                guard part.length > 0 else { continue }
+                let start = run.messageOffset(for: part.location)
+                result.insert(integersIn: start..<(start + part.length))
+            }
+        }
+        return result
+    }
+
     func coverage(of role: KeyPath<Element, Bool>) -> IndexSet {
         var result = IndexSet()
         for run in self where run[keyPath: role] {

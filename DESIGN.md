@@ -2,9 +2,10 @@
 
 ## From chat to audio
 
-1. **ChatGPTAccess** accepts exactly `com.openai.codex`, `com.openai.chat`,
-   `com.google.antigravity`, `com.nousresearch.hermes-bundled` and
-   `com.nousresearch.hermes`. Each `ChatTarget` combines the app identity
+1. **ChatGPTAccess** accepts only exact bundle IDs in
+   [ChatApp](Sources/ChatGPTAccess/ChatTarget.swift). The
+   [supported apps table](README.md#supported-apps) lists the corresponding
+   desktop clients and verification coverage. Each `ChatTarget` combines the app identity
    with its process ID. A change of target discards old captures, pending
    requests, cursor tracking, overlays and playback before discovery begins.
    A separate discovery actor walks the Accessibility tree and hands each
@@ -62,6 +63,115 @@
    The optional `livePlainTextWordTargets` test starts from visible spoken
    words and checks each center against the seek result. This catches
    misses that sampling only successful pointer hits would hide.
+
+   Claude Desktop exposes each session under a `dframe-pane`. Discovery
+   outlines the top-level web areas and ignores navigation and embedded
+   views. Chat uses a feed (`AXApplicationGroup`) with `AXDocumentArticle`
+   rows. The hidden English speaker heading identifies the role. Only
+   `cds-message-bubble` and response prose supply text, never the heading
+   summary. The article ID stays fixed when a streaming paragraph changes.
+   Each pane owns its editor handles, Stop state and header. The Chat
+   header overlays the feed, so it clips both hit testing and highlighting.
+   Code uses a virtual scroller and can expose a prompt as an
+   `epitaxy-user-turn` or separate paragraphs and lists. A Code reply
+   can span several virtual rows. Only its first row has the article ID,
+   even when that row contains a tool call. If that row unloads, the first
+   mounted message row anchors the remaining reply. A nested
+   `epitaxy-side-chat` owns its focus and Stop state even while empty.
+   Fences use the same UTF-16
+   mapping as the other hosts. Terminal output, tool and approval cards,
+   composer drafts and MathML are excluded. Test the sanitized layouts
+   with `swift test --filter claude`. The Code layout is based on the
+   installed renderer and fixtures. Only Chat was verified in a live session.
+
+   OpenCode Desktop's native Rune interface exposes a `timeline` document
+   (`AXDocument`) inside each session's `scroll-<session>` region. The region
+   supplies the viewport. Only mounted rows in that document contribute
+   text. A `u-<id>` row supplies its `text-<id>` prompt body, skipping the
+   duplicate heading. A `t-<id>-<ordinal>` row supplies its matching
+   `-markdown` body. This keeps tools, thinking, drafts and sidebar text
+   outside the transcript. The reader queries `AXBoundsForRange` on the
+   text leaves that expose word positions. The session key is scoped to
+   the process, so unloading every original row during a scroll keeps
+   speech running. A different session ends playback. While the composer
+   shows Stop, the reader waits for a missing streaming reply to return.
+   The native paragraph retains its UTF-16 link ranges across refreshes.
+   Hosts without a stable session key still require overlapping message IDs.
+
+   Devin Desktop retains the Windsurf bundle ID `com.exafunction.windsurf`.
+   Inside `message-history`, the reader identifies `group/message-wrapper`
+   rows by their “User message” and “Devin message” Accessibility labels.
+   Named agents use the same reply layout with a custom speaker label.
+   Play buttons sit inside the history's padded gutter in narrow panes.
+   Chromium can flatten the Markdown container, leaving paragraphs
+   directly inside the message body. The folding container limits
+   highlights to visible lines. Tool output, drafts, editor content and
+   unrelated embedded views stay outside the transcript. A signed-in
+   Devin Local session on 3.18.13 verified word targets, sentence bounds
+   and link handling. Split chats use sanitized fixtures.
+
+   T3 Code (`com.t3tools.t3code`) and Devin share a metadata scan.
+   Each parser identifies the message bodies before the reader queries
+   their text. In T3, each `messages-timeline-scroll` owns its own
+   playback state. Prompts use the message bubble and replies require
+   the “T3 Code” speaker heading. The composer supplies the lower
+   viewport boundary and per-thread streaming state. List slots can be
+   recycled, so loaded rows are ordered by their screen positions.
+   A synthetic thread in an isolated 0.1.18 desktop profile exercised
+   both speakers, links, code, a table and scrolling without a provider
+   request. Split panes and streaming have fixture coverage.
+
+   Cursor scopes each `composer-messages-container` to its enclosing
+   composer. Read-only prompt fields and Markdown sections identified
+   by the enclosing bubble's ID supply the text. Chromium can lift a
+   table out of its section, group the header row separately and expose
+   links as generic groups. The parser normalizes these before mapping
+   the source offsets. A pinned prompt clips the reply beneath it.
+   To detect generation the reader checks the prompt Stop control
+   and the send button's icon, including the flattened Stop glyph.
+   Cursor 2.4.21 rendered synthetic rows in an isolated profile under
+   the welcome screen. Discovery suppresses covered chats. Separate
+   Electron fixtures exercise the interactive geometry.
+
+   Visual Studio Code uses an `interactive-session` for each integrated
+   Chat view and editor. The reader matches request and response rows
+   with the corresponding item and reads only rendered Markdown. It
+   skips embedded editors. Virtual list slots change order, so the reader
+   sorts by Monaco row index and coalesces the pinned prompt with its
+   original. The response loading class drives streaming. The history
+   popup remains in Accessibility hit tests even when hidden. The reader
+   checks the rail's revealed state and reserves its handle for VS Code.
+   Tests used imported synthetic chat JSON and an offline development
+   participant in an isolated 1.148.0 profile. Neither is required at runtime.
+
+   Kiro embeds its agent in a pair of nested webviews. Discovery checks
+   the `vscode-webview` URL for the built-in `kiro.kiroAgent` extension
+   before entering either frame. Chromium reuses numeric node IDs across
+   these renderers, so the reader uses the process and native AX element
+   identity. Kiro 1.7.76 exposes Markdown paragraphs as direct timeline
+   children. The reader uses the checkpoint, speaker label, message actions
+   and bubble alignment to group these paragraphs. A code block that
+   becomes an empty Accessibility group retains a newline marked as code,
+   with no glyph or spoken placeholder. The input controls
+   indicate a running reply. The eight-point text margin leaves no room
+   for Play, so replies use the space after the speaker label. To verify,
+   use an empty folder and two sample prompts long enough to show a
+   scrollbar. Check that the first turn remains available as the second
+   reply grows and that the list and code line breaks survive scrolling.
+
+   Xcode 27.3 uses a SwiftUI list under an editor context. The same
+   hosting view must contain the prompt scroll area, attachment menu
+   and submit or stop button. Only after matching those controls does
+   the reader query transcript text. A prompt has two context menu
+   actions and assistant text has one. The list identifies the pane.
+   A reply can lose its first paragraphs while streaming, so the reader
+   retains a prefix only across overlapping native parts in that pane.
+   Native attributed text supplies link ranges. Each selection is scoped
+   to one text source. The reader treats monospaced code cards as code
+   and maps table outlines by row. Code and sort button labels have no
+   glyph bounds. Verify in an empty workspace with a local ACP agent
+   streaming alternating prose and code, a table and a repeated reply.
+   Check the editor after the first prompt scrolls out of the list.
 
    In Hermes Agent, discovery walks metadata inside the root web area to
    locate each visible chat surface (`bg-(--ui-chat-surface-background)` with
@@ -190,7 +300,7 @@
    and estimates unsynthesized text at 175 words per minute. Elapsed and
    total seconds both use the current rate. Pauses and generation delays
    do not advance the playback clock.
-5. The reader requests Chromium’s detailed text layout once per supported Electron
+5. The reader requests detailed text layout once per supported app
    process. It reads back `AXEnhancedUserInterface` because the renderer
    can accept the request even when the setter reports an error. On quit,
    Local TTS turns it off only if it was previously off and Local TTS
@@ -553,7 +663,7 @@ desktop UI changes. The shared source map reduces information opacity
 ## Data handling
 
 Accessibility is a broad macOS permission. The app directs its reading
-queries to the selected ChatGPT, Antigravity or Hermes Agent process. It checks focus to decide when to
+queries to the selected supported app process. It checks focus to decide when to
 show controls. The scroll monitor checks positions and motion in the
 conversation area while that chat is active. It stores no event history.
 During an active or paused reading, the app observes left

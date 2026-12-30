@@ -39,7 +39,7 @@ struct ShortcutSettings: View {
             } else if shortcuts.enabled && !shortcuts.unavailable.isEmpty {
                 Text("macOS couldn’t register the marked shortcuts. Try different keys.")
             } else {
-                Text("Shortcuts work while ChatGPT, Antigravity or Hermes Agent is active or a reading is in progress.")
+                Text("Shortcuts work while a supported chat app is active or a reading is in progress.")
             }
         }
         .onDisappear { cancel() }
